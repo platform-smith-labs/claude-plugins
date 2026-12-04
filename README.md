@@ -1,8 +1,19 @@
 # PlatformSmith — skills for coding agents
 
-Guidance that helps a coding agent drive the [PlatformSmith](https://platformsmith.com) control
+Guidance that helps a coding agent drive the [PlatformSmith](https://www.platformsmith.com) control
 plane over MCP instead of guessing at it. Install instructions, and what the skill is for:
 **https://docs.platformsmith.com/api/mcp-skill**
+
+## What is PlatformSmith?
+
+PlatformSmith is the control plane for agentic software development and agentic engineering. Run
+Claude Code, Codex and OpenCode agents in your own cloud.
+
+- [How it works](https://www.platformsmith.com/how-it-works/)
+- [Automations](https://www.platformsmith.com/product/automations/) · [Connectors](https://www.platformsmith.com/product/connectors/) · [Playbooks](https://www.platformsmith.com/product/playbooks/)
+- [Security and where it runs](https://www.platformsmith.com/security/)
+- [Watch the 2-minute demo](https://www.platformsmith.com/demo/) · [Videos on YouTube](https://www.youtube.com/@platformsmith)
+- [Get started in the docs](https://docs.platformsmith.com/get-started)
 
 ## Claude Code
 

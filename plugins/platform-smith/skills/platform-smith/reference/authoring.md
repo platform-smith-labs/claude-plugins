@@ -145,7 +145,8 @@ Playbooks and sandbox profiles have the same verbs: `list_playbook_versions`, `p
 `get_playbook_update`, `apply_playbook_update`, `apply_playbook_to_copies`, `detach_playbook`, …, and
 `list_sandbox_profile_versions`, `publish_sandbox_profile`, `get_sandbox_profile_update`,
 `apply_sandbox_profile_update`, … Their items differ: a sandbox profile has its script, secret refs and
-settings; a playbook its conductor instructions and settings (including the bound agent).
+settings; a playbook its settings (including the bound agent). The installed PlatformSmith Playbook Anvil
+cannot be detached (409 `playbook_not_detachable`).
 
 In version, compare and update results each item is `{key, kind, …}`: a file item carries `path`,
 `content`, `link_target` and `is_executable`; a settings or secret-refs item carries its values in
@@ -322,7 +323,7 @@ organization. Use `copy_agent_definition` when the new agent should keep taking 
 
 ### Build an org agent end to end
 
-An organization-level agent that conducts a playbook, from nothing to a finished run. Writes need an
+An organization-level agent that runs a playbook's phases, from nothing to a finished run. Writes need an
 organization admin (403 otherwise). Example names are invented; use the person's own.
 
 1. `create_scoped_agent_definition` with `scope: "company"` (no `scope_id`), e.g.
@@ -475,14 +476,22 @@ error's `type`) for every refusal (`reference/troubleshooting.md`).
 `create_playbook` and `update_playbook` author a playbook definition.
 
 `create_playbook` takes `{name, workspace_uuid?, agent_definition_uuid?, description?,
-conductor_instructions?}`. Only `name` is required. **Omit `workspace_uuid`** for an
+roster_defaults_to_workspace?}`. Only `name` is required. **Omit `workspace_uuid`** for an
 organization-level playbook (it runs in every workspace; creating one needs an organization admin).
 
-**Bind an agent, or it cannot run.** `agent_definition_uuid` is the agent that conducts each run; a
+**Bind an agent, or it cannot run.** `agent_definition_uuid` is the agent that runs the playbook's phases; a
 playbook without one is refused by `start_playbook_run` with **422**. An organization playbook may bind
 only an organization-level agent; a workspace playbook binds an organization agent or one of its own
 workspace (400 otherwise). `update_playbook` with `agent_definition_uuid: <uuid>` binds, `null` unbinds,
 omitted leaves it. `list_company_playbooks` lists the organization-level ones.
+
+**A playbook runs as phases.** Phases are not set over this API. A playbook without phases cannot run:
+`start_playbook_run` refuses it with **422 `playbook_has_no_phases`**. Convert it with the authoring
+playbook rather than retrying. A run names one or more repositories in `participants`; the first is the
+**entry repo**, where the run starts, and the sandbox profile you pick applies there. Leaving `participants`
+out works only when the playbook has `roster_defaults_to_workspace: true` (every live repository in the
+workspace, starting in the oldest; more than 64 is refused); otherwise the start is refused with
+**422 `bellows_entry_repo_required`**.
 
 ⚠️ **The difference that will bite you**: playbooks have **no validate and no draft**.
 What you write is live immediately for every subsequent `start_playbook_run`. (`delete_playbook` archives one that has no active runs.)
@@ -495,7 +504,7 @@ draft gate: it only offers the current version to the playbook's copies.)
 So:
 
 1. Name it deliberately — it is live on write (`delete_playbook` archives it later, but only with no active runs).
-2. Write it right the first time; there is no validate step to catch you (history lets you go back).
+2. Get its settings and bound agent right the first time; there is no validate step to catch you (history lets you go back).
 3. Run with `start_playbook_run`; follow with `get_playbook_run`; history via `list_playbook_runs` /
    `list_workspace_playbook_runs`.
 

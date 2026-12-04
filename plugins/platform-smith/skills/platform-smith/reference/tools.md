@@ -326,7 +326,7 @@
 
 | Tool | Effect | Required args | Purpose |
 |---|---|---|---|
-| `get_library_item` | read | `code` | One Library item in full: everything list_library_items returns plus its description, the agent's file list (path, size, link target, executable), a preview of its instructions (AGENTS.md / CLAUDE.md, truncated), a playbook's conductor i… |
+| `get_library_item` | read | `code` | One Library item in full: everything list_library_items returns plus its description, the agent's file list (path, size, link target, executable), a preview of its instructions (AGENTS.md / CLAUDE.md, truncated), the secret refs it decla… |
 | `list_library_items` | read | — | Browse the Library: the PlatformSmith agents, playbooks and workflows you can install. |
 
 ## launch
@@ -404,7 +404,7 @@
 | Tool | Effect | Required args | Purpose |
 |---|---|---|---|
 | `get_playbook_run` | read | `playbook_run_uuid` | Get one playbook run — its status and verdict. |
-| `get_playbook_run_events` | read | `playbook_run_uuid` | Cursor-poll a playbook run's progress events: phase completions, status changes, artifacts produced (with their paths) and conductor notes, in ingest order, with the acting project resolved to its name. |
+| `get_playbook_run_events` | read | `playbook_run_uuid` | Cursor-poll a playbook run's progress events: phase completions, status changes, artifacts produced (with their paths) and run notes, in ingest order, with the acting project resolved to its name. |
 | `list_workspace_playbook_runs` | read | `workspace_uuid` | List every playbook run in a workspace, newest-first. |
 | `start_playbook_run` | **destructive** | — | Start a playbook run. |
 

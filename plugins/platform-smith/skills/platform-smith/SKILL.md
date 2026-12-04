@@ -50,7 +50,7 @@ model loose on a customer's repository. Two checks come first:
 | Copy one of your organization's workflows into a workspace or project | `reference/authoring.md` (Your org's workflows) |
 | Suggest components for a goal | `reference/authoring.md` (Suggest components for a goal) |
 | Start a new agent or playbook from a ready-made Library item | `reference/authoring.md` (Start from the Library) |
-| Build an organization agent that conducts a playbook, from nothing to a run | `reference/authoring.md` (Build an org agent end to end) |
+| Build an organization agent that runs a playbook, from nothing to a run | `reference/authoring.md` (Build an org agent end to end) |
 | Write a workflow from scratch | `reference/authoring.md` (Write a workflow from scratch) |
 | Publish an item to Your org and copy it out | `reference/authoring.md` (Publish to Your org) |
 | Add a skill, MCP server, hook, subagent, rule, script or connector to an agent, or update or remove one | `reference/authoring.md` (Components) |

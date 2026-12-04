@@ -1,13 +1,13 @@
 {
   "name": "platform-smith",
   "description": "Skills for driving PlatformSmith from a coding agent.",
-  "owner": { "name": "PlatformSmith", "url": "https://platformsmith.com" },
+  "owner": { "name": "PlatformSmith", "url": "https://www.platformsmith.com" },
   "plugins": [
     {
       "name": "platform-smith",
       "source": "./plugins/platform-smith",
       "description": "Guidance for operating the PlatformSmith control plane over MCP.",
-      "version": "1.52.0",
+      "version": "1.53.0",
       "category": "devops",
       "homepage": "https://docs.platformsmith.com/api/mcp-skill"
     }
