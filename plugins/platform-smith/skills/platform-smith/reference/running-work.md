@@ -31,6 +31,8 @@ last path segment of the error's `type`: `coding_agent_credential_unresolved` (n
 `credential_unusable`. **Do not branch on `status`** — it is only the HTTP status and discriminates
 nothing. **Do not retry.** Fix the credential or pick another definition or harness.
 
+A start on an environment that a playbook run holds is refused **409 `environment_reserved`**, and the detail names the run. Read `reservation` on `get_environment` first. Do not retry unchanged: wait for the run to finish, use another environment, or ask a workspace admin to release it.
+
 ### Choosing the coding agent
 
 `launch`, `create_session` and `spawn_runtime` take an optional `coding_agent_type`. Omit it and the platform chooses: the definition's `default_harness`, then the company default, then the first harness in the definition's `harnesses` whose credential works. `start_playbook_run` takes it too, as a per-run override: run override, then the playbook's own pin, then its agent's `default_harness`. Conversation participants and automation routing rules can pin a harness the same way.
@@ -198,6 +200,41 @@ the poll again from the beginning.
   you've opened a PR from an attempt, record it with `set_platformsmith_attempt_pr_url` — the
   write side of the "PR links" `list_platformsmith_attempts` already reads back, and the way to
   close the loop on your own output without a human doing it for you.
+
+### Deliver context at launch
+
+Give the agent published artifacts as files before it starts. `launch` and `create_session` accept
+an optional `context_artifacts` list (up to 50 entries). Each entry names one scope and either a
+name prefix or one exact artifact version:
+
+```json
+{"context_artifacts": [
+  {"scope": "workspace", "name_prefix": "playbook-"},
+  {"scope": "project", "artifact_version_uuid": "<artifact_version_uuid>"}
+]}
+```
+
+- **Where the files land**: under `.platform-smith/context/` in the sandbox, with an `INDEX.md` that
+  lists each file, its size in bytes and an `origin` of `launch`, `definition` or `stage` (a launch made by a workflow stage).
+- **When it applies**: sandbox sessions only (for `launch`, `kind=sandbox`; `create_session` has no
+  `kind`), and not on a resume or restart or a `kind=service` launch.
+- **Limits**: at most 200 files and 4 MiB in total, counting defaults too.
+- **Only published versions** are delivered. `INDEX.md` notes any that were skipped.
+- **The agent definition's default context arrives as well.** Set it with `create_agent_definition`
+  or `update_agent_definition` (the field is `context_artifacts`, same entry shape; `get_agent_definition`
+  reads it back; `update_agent_definition` is a full replace, so include it in the body to keep it). Organization-level
+  definitions accept `name_prefix` entries only; `artifact_version_uuid` pins are accepted only on
+  workspace- or project-level definitions you own (system-provided and Library-copy definitions refuse pins with `context_artifact_invalid`). Pass `skip_definition_context: true` on the launch
+  to turn the defaults off for that launch; this is also the way out when a stale default makes the launch
+  fail with `context_artifact_not_found`. When a launch entry and a default name the same file, the
+  launch entry wins. Copying a definition into another workspace keeps prefixes and drops pins that
+  do not resolve there (`context_pins_dropped` in the response).
+- **Refusals are HTTP 422.** Branch on the machine-readable code (the last path segment of the
+  response's `type`), not on the status: `context_artifact_invalid`, `context_artifact_not_found`
+  (one answer for missing or not visible) and `context_budget_exceeded`.
+
+To find what exists first, use `list_workspace_artifact_rollup` or `list_scoped_artifacts`; both take
+`archived` (`false` by default, `true` for archived only, `include` for both).
 
 ## 6. The in-pod tool surface (a SPAWNED session's own MCP tools, not yours)
 

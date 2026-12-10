@@ -26,11 +26,13 @@ the failure came from the platform or from the MCP server itself:
 
 ## Launch never starts / stays queued
 
-1. **`get_readiness`** — pass whichever of `workspace_uuid` / `environment_uuid` / `project_uuid` you
-   have. This is the pre-flight; call it first when a launch fails for no obvious reason.
+1. **`get_readiness`** — pass whichever of `workspace_uuid` / `project_uuid` you
+   have (leave out one you do not have; an empty one is refused with 422 and nothing is sent, never dropped: dropping it would widen the answer). Its `setup` block says which of the
+   workspace's environments are set up and why one is waiting. This is the pre-flight; call it first when a launch fails for no obvious reason.
 2. **`get_workspace_controllers_summary`** — **a disconnected controller looks exactly like a stuck
    launch.** If nothing is connected, there is nothing wrong with your request.
-3. **`get_task`** on the `task_uuid` the launch returned; **`get_task_responses`** for what it
+3. A launch or session that starts a sandbox refused 409 `environment_not_ready` means that sandbox is not active yet (still being set up, or its isolation is not proven): wait for setup, check `get_readiness`, try again.
+4. **`get_task`** on the `task_uuid` the launch returned; **`get_task_responses`** for what it
    produced.
 
 ## Start was refused for a missing coding-agent credential
@@ -208,6 +210,64 @@ Branch on the code, never on `status`; lists a code names are members of the sam
 | `kind_mismatch` (400) | `kind` was missing or did not match the item. Send the item's `kind` exactly as the list shows it. |
 | `library_catalogue_unavailable` (502) | The Library could not be reached for an update. Try again later; the copy keeps working. |
 | `invalid_mode` (400) | `mode` must be `use_as_is` or `fork`. |
+
+## A runner environment cannot reach a host
+
+What a runner environment may reach comes from one **network policy**: its own, else the policy
+its workspace assigned for its role, else your organization's default for that role. Read
+`get_environment_egress`: `policy` names the policy, its `owner` (`org` or `workspace`) and where it came
+from (`source`), and each entry's `origin` says why the host is allowed: `required` (PlatformSmith needs it),
+`runner` (an internal host a company admin allowed on the runner for all its environments), `policy:<name>`
+(an entry of that policy; an extension's own additions name the extension) or `platform_default`.
+`list_environment_blocked_egress` lists what was refused.
+
+**To allow a host:**
+- Policy `owner` is `org`: a company admin uses `add_network_policy_entry`.
+- Policy `owner` is `workspace`: an admin of that workspace uses `add_workspace_network_policy_entry` (`add_network_policy_entry` answers `not_found` for it).
+- The environment uses an organization policy offered to workspaces (see `list_workspace_network_policies`): a workspace admin builds a workspace policy that extends it with the host as an addition (`create_workspace_network_policy`), then assigns it. Use `set_workspace_network_policies` for the role when `source` is not `environment`, or `set_workspace_environment_network_policy` for one environment when `source` is `environment` (a role assignment never changes an environment's own policy).
+- An organization policy not offered to workspaces is changed only by a company admin.
+- A host on your own network cannot be a workspace addition: a company admin allows it in an organization policy (`internal: true`) or, for every environment on the runner, as a runner entry (`list_runner_network_entries`, `add_runner_network_entry`, `remove_runner_network_entry`). A runner entry survives strict mode.
+
+**Modes.** An environment is `strict` when its resolved policy is strict; strict also removes the public package
+registries. It is `unrestricted` when the policy is: the environment may then reach any
+public host on ports 80 and 443, and the list shows only required, runner and internal hosts. A workspace policy
+extends its base and is never looser than it: a looser `mode` on it is accepted and has no effect (`effective_mode`
+shows the mode environments get), so an environment is unrestricted only through an unrestricted organization policy,
+which only a company admin sets, or a workspace policy built on one. Setting `unrestricted` needs the person's explicit yes, because code and data in the environment
+can then be sent to any public website.
+
+**Rollout.** `get_environment_egress` also answers `rollout`: whether the latest policy has reached the environment. It is
+`pending` (not applied yet), `applied` (the runner acknowledged it; on a cluster runner the replicas enforce it within
+about 90 seconds, so it is not yet shown to work), `verified` (a check passed after the apply) or `failed` (`failure`
+names a `class`, a fixed `reason` and a time, never a host). Call it verified only when `status` is `verified`.
+`rollout` is `null` for an environment with no recorded state. On `failed`, read `failure.class` and give the person the class and reason; do not guess at a
+host to add.
+
+| Code | Meaning and next step |
+|---|---|
+| `company_not_provisioned` (409) | Your organization's default network policies are missing. Tell the person to contact support; do not retry. |
+| `network_policy_in_use` (409) | The policy is still an organization default, assigned by a workspace, chosen for an environment, or the base of a workspace's policy (also returned when you stop offering it to workspaces while a workspace assigns it or builds on it, or any environment uses it as its own policy). `used_by` lists where: move those to another policy (`update_network_policy_settings`, `set_environment_network_policy`, or, in the workspace, `set_workspace_network_policies` and `set_workspace_environment_network_policy`), then try again. |
+| `not_found` (404) on a workspace network-policy tool | One answer for a workspace you are not a member of, a workspace that does not exist, and a policy, addition or environment the workspace does not own or is not offered. The error never says which. Check the ids with `list_workspace_network_policies`; do not probe. |
+| `network_policy_name_taken` (409) | A policy in your organization, an organization policy or a workspace's, already has that name. The error does not say which. Choose another. |
+| `not_found` (404) on a runner network-entry tool | The runner or entry is not in your organization or does not exist; the error never says which. Check the ids with `list_runners` and `list_runner_network_entries`. |
+| `egress_host_invalid` (422) | The host is not a valid name, or the policy already has 200 entries. In a workspace policy, an addition must be a public host on port 80 or 443 that the base policy does not already list (the error's `host` names it), and a policy holds at most 50 additions. A runner entry must be a single host with no wildcard, and a runner holds at most 50 ("at most 50 hosts per runner"): remove one with `remove_runner_network_entry` first. Fix the host; do not retry unchanged. |
+| `environment_state_conflict` (409) | Adopted and platform environments cannot take their own policy; only runner environments can. Through `set_workspace_environment_network_policy` it also means a company admin chose an organization policy not offered to workspaces for this environment: only a company admin changes or clears that (`set_environment_network_policy`). From `add_runner_network_entry` or `remove_runner_network_entry` it means the runner is revoked: its entries can still be listed but not changed. |
+
+## Reserving an environment, or adding or removing a runner, was refused (409)
+
+Only a **deployment** environment can be reserved (`reserve_environment`); a sandbox or a builder never
+can. A queued reservation can end as `cancelled` while the run that asked for it is still going: read it
+again instead of waiting on it.
+
+| Code | Meaning and next step |
+|---|---|
+| `environment_not_reservable` | You named a sandbox, a builder, a deployment an admin made unreservable, or one deployed by your own pipeline. Reserve a deployment by role instead. |
+| `environment_deployed_by_pipeline` | The environment is deployed by your own pipeline, so PlatformSmith does not deploy to it and it cannot be made reservable. Deploy through your pipeline, or have a workspace or company admin set `deployed_by` back to `platform` with `update_runner_environment`. Setting `deployed_by` on an environment that is not a deployment, or `pipeline` on an idle one, is 409 `environment_state_conflict`. |
+| `runner_not_connected` | The runner that would create the environment is offline. Try again when it is back; `list_workspace_runners` shows its status. |
+| `runner_unavailable` | No usable runner: the workspace's default is missing, offline, revoked or not granted. A workspace admin picks another with `set_workspace_default_runner`. |
+| `runner_full` | The runner is at its environment limit. Release or remove an environment, or ask a company admin to raise the limit. |
+| `runner_limit_below_in_use` | The limit cannot go below the environments in use (the answer says how many, builders included). Remove some first. This is set in the app. |
+| `runner_removal_unconfirmed` | Revoking the runner or a grant would end live environments. The answer lists them (name, role, workspace, whether held). **Show that list to the person and ask.** Only if they agree, call again with `confirm_environments` set to exactly those uuids. Never confirm for them, and never reuse a list they did not see: if it changed, you get a new 409 with the current list. |
 
 ## A tool returned 403
 

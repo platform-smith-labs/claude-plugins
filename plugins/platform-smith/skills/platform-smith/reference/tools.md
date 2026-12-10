@@ -4,7 +4,7 @@
      Regenerate: go test ./internal/tools/ -run TestWriteSkillInventory -v (with PS_WRITE_SKILL=1)
      TestGeneratedSkillInventoryIsCurrent fails the build if this file drifts. -->
 
-292 tools. **Effect** says whether a call is a read, a write, or destructive — it mirrors the MCP annotation the server sends, so a harness that auto-approves reads is using the same signal.
+352 tools. **Effect** says whether a call is a read, a write, or destructive — it mirrors the MCP annotation the server sends, so a harness that auto-approves reads is using the same signal.
 
 ⚠️ This inventory is a SNAPSHOT of one build, and it lists every tool ps-mcp CAN serve — not necessarily what the server you are connected to DOES serve. A deployment can hide whole feature areas (work items, workflows, artifacts) behind its feature curtain, and those tools are then absent from `tools/list` and refused if called. That is configuration, not an outage, and not a version mismatch: do not retry and do not report it as a bug. The live `tools/list` always outranks this file, and `get_workflow_task_catalog` outranks any workflow node list written down anywhere. If they disagree, believe the server.
 
@@ -15,6 +15,18 @@
 | `get_integration_account` | read | `account_uuid` | Get one integration account — a GitHub installation, Bitbucket workspace, Slack workspace, Jira or Linear site under an integration connection (read-only, never a credential). |
 | `list_integration_account_people` | read | `account_uuid` | List who is linked on an integration account — each provider identity (external_user_ref) and the PlatformSmith user it maps to, with link status (read-only). |
 | `list_integration_account_repos` | read | `account_uuid` | List the repositories a GitHub/Bitbucket integration account can see (read-only). |
+
+## admin-release
+
+| Tool | Effect | Required args | Purpose |
+|---|---|---|---|
+| `admin_release_environment` | **destructive** | `reservation_uuid`, `workspace_uuid` | ADMIN ACTION (workspace admin), DESTRUCTIVE: end someone else's reservation of an environment. |
+
+## admin-take-over
+
+| Tool | Effect | Required args | Purpose |
+|---|---|---|---|
+| `take_over_environment` | **destructive** | `reservation_uuid`, `workspace_uuid` | ADMIN ACTION (company admin), DESTRUCTIVE: take over a reservation — you become its holder and the current holder loses it. |
 
 ## agent-definitions
 
@@ -90,6 +102,12 @@
 | `list_session_artifacts` | read | `session_uuid` | List a session's artifacts. |
 | `list_workspace_artifact_rollup` | read | `workspace_uuid` | List EVERY artifact under a workspace — its own, its projects' and their sessions' — in one call, with scope as a filter rather than a wall. |
 
+## assignments
+
+| Tool | Effect | Required args | Purpose |
+|---|---|---|---|
+| `set_workspace_network_policies` | **destructive** | `workspace_uuid` | ADMIN ACTION (workspace admin of this workspace, or company admin), DESTRUCTIVE: choose the network policy each runner role (sandbox, deployment, build) in this workspace uses, over the organisation default. |
+
 ## attachments
 
 | Tool | Effect | Required args | Purpose |
@@ -138,6 +156,12 @@
 |---|---|---|---|
 | `write_agent_definition_files` | **destructive** | `agent_definition_uuid` | Write many files of one agent definition at once: body {upsert:[{file_path, content, concept?, link_target?, is_executable?, acknowledge?}], delete:[file_path], base_version?}. |
 
+## blocked
+
+| Tool | Effect | Required args | Purpose |
+|---|---|---|---|
+| `list_environment_blocked_egress` | read | `environment_uuid`, `workspace_uuid` | ADMIN READ (workspace admin): the hosts one runner environment tried to reach and was refused — the evidence for deciding what to allow. |
+
 ## branch-usage
 
 | Tool | Effect | Required args | Purpose |
@@ -165,6 +189,12 @@
 | `cancel_dockerfile_generation` | **destructive** | `generation_uuid`, `project_uuid` | Cancel a RUNNING Dockerfile generation: it stops, its verdict becomes `cancelled` naming the stage it was in, and the updated generation is returned. |
 | `cancel_playbook_run` | **destructive** | `playbook_run_uuid` | Cancel a playbook run. |
 | `cancel_session_turn` | **destructive** | `name`, `turn_id` | Cancel ONE in-flight turn of a session, leaving the session alive and able to take the next prompt. |
+
+## catalog
+
+| Tool | Effect | Required args | Purpose |
+|---|---|---|---|
+| `list_runner_environments` | read | `workspace_uuid` | List every live environment of a workspace, builders included — the catalog to pick from before reserve_environment. |
 
 ## command-prefix
 
@@ -245,6 +275,18 @@
 |---|---|---|---|
 | `set_sandbox_profile_default` | write | `sandbox_profile_uuid` | Mark or unmark a sandbox profile as its scope's default. |
 
+## default-runner
+
+| Tool | Effect | Required args | Purpose |
+|---|---|---|---|
+| `set_workspace_default_runner` | write | `workspace_uuid` | ADMIN ACTION (workspace admin): choose which of the workspace's runners is its default (read the current one as is_default in list_workspace_runners). |
+
+## deploys
+
+| Tool | Effect | Required args | Purpose |
+|---|---|---|---|
+| `deploy_to_environment` | write | `environment_uuid`, `workspace_uuid` | ADMIN ACTION (workspace admin): deploy into the environment — the same deploy an agent makes with its environment deploy tool, for example to a long-lived deployment environment. |
+
 ## dockerfile-generations
 
 | Tool | Effect | Required args | Purpose |
@@ -264,12 +306,47 @@
 |---|---|---|---|
 | `duplicate_agent_definition` | write | `agent_definition_uuid` | Duplicate an agent definition as a STANDALONE agent: body {company:true \| workspace_uuid \| project_uuid, name?}. |
 
+## egress
+
+| Tool | Effect | Required args | Purpose |
+|---|---|---|---|
+| `get_environment_egress` | read | `environment_uuid`, `workspace_uuid` | ADMIN READ (company admin, or workspace admin read-only): the hosts one runner environment may reach right now and the network policy they come from. |
+
+## entries
+
+| Tool | Effect | Required args | Purpose |
+|---|---|---|---|
+| `add_network_policy_entry` | write | `policy_uuid` | ADMIN ACTION (company admin): allow one host in a network policy, for every environment using it. |
+| `add_workspace_network_policy_entry` | write | `policy_uuid`, `workspace_uuid` | ADMIN ACTION (workspace admin of this workspace, or company admin): add one public host to one of this workspace's own policies (editable true), for every environment using it. |
+| `remove_network_policy_entry` | **destructive** | `entry_uuid`, `policy_uuid` | ADMIN ACTION (company admin), DESTRUCTIVE: remove one host (entry_uuid from get_network_policy) from a network policy; environments using it can no longer reach it. |
+| `remove_workspace_network_policy_entry` | **destructive** | `entry_uuid`, `policy_uuid`, `workspace_uuid` | ADMIN ACTION (workspace admin of this workspace, or company admin), DESTRUCTIVE: remove one addition (entry_uuid from the additions of get_workspace_network_policy) from one of this workspace's own policies; environments using it can no… |
+
+## environment-operations
+
+| Tool | Effect | Required args | Purpose |
+|---|---|---|---|
+| `get_environment_operation` | read | `operation_uuid`, `workspace_uuid` | ADMIN READ (workspace admin): read one environment administration operation — the progress of a create, recreate, repair, restart, reinstall, reset, remove, deploy or credential change. |
+
+## environment-reservations
+
+| Tool | Effect | Required args | Purpose |
+|---|---|---|---|
+| `reserve_environment` | write | `workspace_uuid` | Reserve a deployment environment for yourself, as a person (or for a work item you name), so you can work in it until you release it. |
+
 ## environments
 
 | Tool | Effect | Required args | Purpose |
 |---|---|---|---|
 | `get_environment` | read | `environment_uuid` | Get a single environment by UUID (read-only). |
 | `list_environments` | read | `workspace_uuid` | List environments in a workspace (read-only). |
+| `list_environments_on_runner` | read | `runner_uuid` | ADMIN READ (company admin): list every runner environment on one runner, across your organization's workspaces that hold a grant on it. |
+| `set_workspace_environment_network_policy` | **destructive** | `environment_uuid`, `workspace_uuid` | ADMIN ACTION (workspace admin of this workspace, or company admin), DESTRUCTIVE: choose the network policy one runner environment (sandbox, deployment or build) of this workspace uses, over the workspace's assignment for its role and the… |
+
+## extend
+
+| Tool | Effect | Required args | Purpose |
+|---|---|---|---|
+| `extend_environment_reservation` | write | `reservation_uuid`, `workspace_uuid` | Extend an environment hold you have as a person by 8 hours (reservation_uuid is the reservation_id from reserve_environment). |
 
 ## fork
 
@@ -282,6 +359,12 @@
 | Tool | Effect | Required args | Purpose |
 |---|---|---|---|
 | `get_project_git_link` | read | `project_uuid` | Get a project's git link — which repo and branch it is bound to, and which integration account authorizes it (integration_account_uuid, account_login, provider_code), or none for a public repo (read-only). |
+
+## grants
+
+| Tool | Effect | Required args | Purpose |
+|---|---|---|---|
+| `grant_runner` | write | `runner_uuid` | ADMIN ACTION (company admin): grant a runner to one workspace so its environments can run there. |
 
 ## guardrails
 
@@ -310,11 +393,23 @@
 | `import_playbook_as_new` | write | — | Create a new playbook from a planned bundle. |
 | `import_sandbox_profile_as_new` | write | — | Create a new sandbox profile from a planned bundle. |
 
+## infrastructure
+
+| Tool | Effect | Required args | Purpose |
+|---|---|---|---|
+| `get_environment_infrastructure` | read | `environment_uuid`, `workspace_uuid` | ADMIN READ (workspace admin): one environment's infrastructure — its controllers {name, version, connected, last_seen}, health, last self-test, holder, runner {uuid, name, status_word}, its infrastructure fields infra_state, infra_name… |
+
 ## install
 
 | Tool | Effect | Required args | Purpose |
 |---|---|---|---|
 | `install_library_item` | write | `code` | Install a Library item as ordinary copies, in ONE transaction (all or nothing; a workflow differs — see below). |
+
+## install-codes
+
+| Tool | Effect | Required args | Purpose |
+|---|---|---|---|
+| `reissue_runner_install_code` | write | `runner_uuid` | ADMIN ACTION (company admin): issue a new install code for a runner that has not connected yet (a pending runner). |
 
 ## integrations
 
@@ -343,11 +438,46 @@
 | `list_launch_attempts` | read | `instance_uuid` | List the attempts for a launch (runtime instance). |
 | `list_launches` | read | — | List launches (runtime instances) for the caller's company. |
 
+## mark-clean
+
+| Tool | Effect | Required args | Purpose |
+|---|---|---|---|
+| `mark_environment_clean` | write | `environment_uuid`, `workspace_uuid` | ADMIN ACTION (workspace admin): mark an environment clean, clearing its "not reset since" note after you have checked it yourself. |
+
 ## members
 
 | Tool | Effect | Required args | Purpose |
 |---|---|---|---|
 | `list_workspace_members` | read | `workspace_uuid` | List the members of a workspace — the actors you can assign work to. |
+
+## network-entries
+
+| Tool | Effect | Required args | Purpose |
+|---|---|---|---|
+| `add_runner_network_entry` | write | `runner_uuid` | ADMIN ACTION (company admin): allow one internal host on a runner, for every environment on it. |
+| `list_runner_network_entries` | read | `runner_uuid` | ADMIN READ (company admin): the internal hosts allowed on one runner for every environment it runs. |
+| `remove_runner_network_entry` | **destructive** | `entry_uuid`, `runner_uuid` | ADMIN ACTION (company admin), DESTRUCTIVE: remove one internal host (entry_uuid from list_runner_network_entries) from a runner; every environment on that runner can no longer reach it, unless its network policy lists the host. |
+
+## network-policies
+
+| Tool | Effect | Required args | Purpose |
+|---|---|---|---|
+| `create_network_policy` | write | — | ADMIN ACTION (company admin): create an organisation network policy. |
+| `create_workspace_network_policy` | write | `workspace_uuid` | ADMIN ACTION (workspace admin of this workspace, or company admin): create a workspace network policy that builds on one organisation policy offered to workspaces, for instance to allow a host the organisation policy does not list. |
+| `delete_network_policy` | **destructive** | `policy_uuid` | ADMIN ACTION (company admin), DESTRUCTIVE: delete a network policy and its entries. |
+| `delete_workspace_network_policy` | **destructive** | `policy_uuid`, `workspace_uuid` | ADMIN ACTION (workspace admin of this workspace, or company admin), DESTRUCTIVE: delete one of this workspace's own policies with its additions and removals. |
+| `get_network_policy` | read | `policy_uuid` | ADMIN READ (company admin): one network policy, the organisation's own or one of your workspaces', with its hosts and where it is used. |
+| `get_workspace_network_policy` | read | `policy_uuid`, `workspace_uuid` | ADMIN READ (workspace admin of this workspace, or company admin): one network policy this workspace can use, its own (editable true) or an organisation policy offered to workspaces (editable false: read-only here), with its hosts and whe… |
+| `list_network_policies` | read | — | ADMIN READ (company admin): your organisation's network policies — the named lists of hosts runner environments may reach — both the organisation's own and those your workspaces own. |
+| `list_workspace_network_policies` | read | `workspace_uuid` | ADMIN READ (workspace admin of this workspace, or company admin): the network policies one workspace can use, and which one each runner role in the workspace uses. |
+| `update_network_policy` | **destructive** | `policy_uuid` | ADMIN ACTION (company admin), DESTRUCTIVE: replace an organisation network policy. |
+| `update_workspace_network_policy` | **destructive** | `policy_uuid`, `workspace_uuid` | ADMIN ACTION (workspace admin of this workspace, or company admin), DESTRUCTIVE: replace one of this workspace's own policies (editable true). |
+
+## network-policy
+
+| Tool | Effect | Required args | Purpose |
+|---|---|---|---|
+| `set_environment_network_policy` | **destructive** | `environment_uuid`, `workspace_uuid` | ADMIN ACTION (company admin, full control, even though the environment is in a workspace), DESTRUCTIVE: choose the network policy one runner environment (sandbox, deployment or build) uses, over its workspace's assignment and the organis… |
 
 ## notifications
 
@@ -377,6 +507,12 @@
 | Tool | Effect | Required args | Purpose |
 |---|---|---|---|
 | `get_my_permissions` | read | — | List the permissions the calling identity actually holds. |
+
+## pipeline-snippet
+
+| Tool | Effect | Required args | Purpose |
+|---|---|---|---|
+| `get_environment_pipeline_snippet` | read | `environment_uuid`, `workspace_uuid` | ADMIN READ (workspace admin or company admin): the pod settings your own pipeline adds to what it deploys into a deployment environment deployed by your pipeline, so its services join the environment and its network policy. |
 
 ## plan
 
@@ -437,6 +573,13 @@
 |---|---|---|---|
 | `set_platformsmith_attempt_pr_url` | write | `attempt_uuid`, `project_uuid` | Record the PR URL an attempt produced. |
 
+## preflight
+
+| Tool | Effect | Required args | Purpose |
+|---|---|---|---|
+| `get_runner_preflight` | read | `runner_uuid` | ADMIN READ (company admin): a runner's prerequisite checks — what it found when it was installed, started or asked to check again. |
+| `rerun_runner_preflight` | write | `runner_uuid` | ADMIN ACTION (company admin): ask a runner to run its prerequisite checks again, for example after fixing a failed check. |
+
 ## projects
 
 | Tool | Effect | Required args | Purpose |
@@ -451,11 +594,92 @@
 |---|---|---|---|
 | `get_readiness` | read | — | Check whether a target is READY to launch before launching into a failure. |
 
+## recreate
+
+| Tool | Effect | Required args | Purpose |
+|---|---|---|---|
+| `recreate_environment` | **destructive** | `environment_uuid`, `workspace_uuid` | ADMIN ACTION (workspace admin), DESTRUCTIVE: rebuild a standing or build environment that is lost (its cluster was deleted outside the platform) or failed, keeping the same environment_uuid; what was last deployed there is deployed again. |
+
 ## register-webhook
 
 | Tool | Effect | Required args | Purpose |
 |---|---|---|---|
 | `register_automation_webhook` | write | `automation_uuid`, `workspace_uuid` | Retry registering a TRACKER automation's provider webhook (jira, linear, github issues) when get_automation shows webhook_registered false. |
+
+## registration-token
+
+| Tool | Effect | Required args | Purpose |
+|---|---|---|---|
+| `issue_environment_registration_token` | **destructive** | `environment_uuid`, `workspace_uuid` | ADMIN ACTION (workspace admin), DESTRUCTIVE: issue or rotate the environment's registration token (what its services use to register); the previous token stops working. |
+
+## registry-pull-credentials
+
+| Tool | Effect | Required args | Purpose |
+|---|---|---|---|
+| `issue_registry_pull_credential` | write | `workspace_uuid` | ADMIN ACTION (workspace admin): issue a read-only pull credential for the workspace's runner-deployed registry. |
+| `list_registry_pull_credentials` | read | `workspace_uuid` | ADMIN READ (workspace admin): list the workspace's read-only registry pull credentials — metadata only: credential_uuid, name, username, registry_host, path_prefix, state, expires_at, created_at. |
+
+## release
+
+| Tool | Effect | Required args | Purpose |
+|---|---|---|---|
+| `release_environment` | write | `reservation_uuid`, `workspace_uuid` | Release an environment you reserved with reserve_environment (reservation_uuid is its reservation_id), so it can be reused. |
+
+## repair
+
+| Tool | Effect | Required args | Purpose |
+|---|---|---|---|
+| `repair_environment` | write | `environment_uuid`, `workspace_uuid` | ADMIN ACTION (workspace admin or the person holding the environment): retry a degraded environment's setup from the step that failed. |
+
+## reservable
+
+| Tool | Effect | Required args | Purpose |
+|---|---|---|---|
+| `set_environment_reservable` | write | `environment_uuid`, `workspace_uuid` | ADMIN ACTION (workspace admin): set whether an environment may be reserved by name. |
+
+## reset
+
+| Tool | Effect | Required args | Purpose |
+|---|---|---|---|
+| `reset_environment` | **destructive** | `environment_uuid`, `workspace_uuid` | ADMIN ACTION (workspace admin), DESTRUCTIVE: reset the environment's namespaces for the same holder — everything deployed in it is removed and the reservation is kept; clears "not reset since". |
+
+## revoke
+
+| Tool | Effect | Required args | Purpose |
+|---|---|---|---|
+| `revoke_environment_registration_token` | **destructive** | `environment_uuid`, `workspace_uuid` | ADMIN ACTION (workspace admin), DESTRUCTIVE: revoke the environment's registration token; its services can no longer register until a new one is issued. |
+| `revoke_registry_pull_credential` | **destructive** | `credential_uuid`, `workspace_uuid` | ADMIN ACTION (workspace admin), DESTRUCTIVE: revoke a pull credential; pulls with it fail from now on. |
+| `revoke_runner` | **destructive** | `runner_uuid` | ADMIN ACTION (company admin), DESTRUCTIVE: revoke a runner. |
+| `revoke_runner_grant` | **destructive** | `grant_uuid`, `runner_uuid` | ADMIN ACTION (company admin), DESTRUCTIVE: revoke a workspace's grant on a runner; the workspace can no longer create environments there, and its environments on that runner are removed (held ones are released); a grant that covers all w… |
+
+## rotate
+
+| Tool | Effect | Required args | Purpose |
+|---|---|---|---|
+| `rotate_registry_pull_credential` | **destructive** | `credential_uuid`, `workspace_uuid` | ADMIN ACTION (workspace admin), DESTRUCTIVE: rotate a pull credential's password; the old one stops working. |
+
+## rotate-token
+
+| Tool | Effect | Required args | Purpose |
+|---|---|---|---|
+| `rotate_runner_token` | **destructive** | `runner_uuid` | ADMIN ACTION (company admin), DESTRUCTIVE: rotate a connected runner's credential; the new one is handed to the runner directly and the old one stops working. |
+
+## runner-environments
+
+| Tool | Effect | Required args | Purpose |
+|---|---|---|---|
+| `create_runner_environment` | write | `workspace_uuid` | ADMIN ACTION (workspace admin): create a standing runner environment of any role on a runner granted to the workspace. |
+| `remove_environment` | **destructive** | `environment_uuid`, `workspace_uuid` | ADMIN ACTION (workspace admin), DESTRUCTIVE: destroy the environment; it no longer counts toward its runner's environment limit. |
+| `update_runner_environment` | write | `environment_uuid`, `workspace_uuid` | ADMIN ACTION (workspace admin): edit a runner environment's name, sandbox limits, idle policy and who deploys into it. |
+
+## runners
+
+| Tool | Effect | Required args | Purpose |
+|---|---|---|---|
+| `create_runner` | write | — | ADMIN ACTION (company admin): add a runner. |
+| `get_runner` | read | `runner_uuid` | ADMIN READ (company admin): one runner's kind (machine \| cluster), health, version, environment limit (max_environments), environments in use (environments_in_use), held clusters, last seen and network_entries_count (how many internal ho… |
+| `list_runners` | read | — | ADMIN READ (company admin): list your organization's runners — the machines and clusters that run environments — with kind (machine \| cluster), health, version, environment limit (max_environments), environments in use (environments_… |
+| `list_workspace_runners` | read | `workspace_uuid` | ADMIN READ (workspace admin): list the runners granted to this workspace — where create_runner_environment can put a new environment. |
 
 ## runtimes
 
@@ -540,6 +764,12 @@
 | `list_workspace_sessions` | read | `workspace_uuid` | List sessions scoped to one workspace. |
 | `send_session_input` | write | `name` | Send input to a running session (e.g. |
 | `stop_session` | **destructive** | `name` | Stop a session's coding agent. |
+
+## settings
+
+| Tool | Effect | Required args | Purpose |
+|---|---|---|---|
+| `update_network_policy_settings` | **destructive** | — | ADMIN ACTION (company admin), DESTRUCTIVE: set your organisation's default network policy per role. |
 
 ## settle
 
