@@ -4,7 +4,7 @@
      Regenerate: go test ./internal/tools/ -run TestWriteSkillInventory -v (with PS_WRITE_SKILL=1)
      TestGeneratedSkillInventoryIsCurrent fails the build if this file drifts. -->
 
-352 tools. **Effect** says whether a call is a read, a write, or destructive — it mirrors the MCP annotation the server sends, so a harness that auto-approves reads is using the same signal.
+375 tools. **Effect** says whether a call is a read, a write, or destructive — it mirrors the MCP annotation the server sends, so a harness that auto-approves reads is using the same signal.
 
 ⚠️ This inventory is a SNAPSHOT of one build, and it lists every tool ps-mcp CAN serve — not necessarily what the server you are connected to DOES serve. A deployment can hide whole feature areas (work items, workflows, artifacts) behind its feature curtain, and those tools are then absent from `tools/list` and refused if called. That is configuration, not an outage, and not a version mismatch: do not retry and do not report it as a bug. The live `tools/list` always outranks this file, and `get_workflow_task_catalog` outranks any workflow node list written down anywhere. If they disagree, believe the server.
 
@@ -174,6 +174,12 @@
 |---|---|---|---|
 | `list_project_branches` | read | `project_uuid` | List the remote branches of the repository this project is linked to. |
 
+## builds
+
+| Tool | Effect | Required args | Purpose |
+|---|---|---|---|
+| `list_workspace_builds` | read | `workspace_uuid` | The workspace builds console: for every service of the workspace, how its last Dockerfile build went, and what is queued now. |
+
 ## bundle
 
 | Tool | Effect | Required args | Purpose |
@@ -189,6 +195,7 @@
 | `cancel_dockerfile_generation` | **destructive** | `generation_uuid`, `project_uuid` | Cancel a RUNNING Dockerfile generation: it stops, its verdict becomes `cancelled` naming the stage it was in, and the updated generation is returned. |
 | `cancel_playbook_run` | **destructive** | `playbook_run_uuid` | Cancel a playbook run. |
 | `cancel_session_turn` | **destructive** | `name`, `turn_id` | Cancel ONE in-flight turn of a session, leaving the session alive and able to take the next prompt. |
+| `cancel_workspace_builds` | write | `workspace_uuid` | ADMIN ACTION (workspace admin): stop the workspace's builds: every service still waiting is removed from the queue and the build running now is cancelled. |
 
 ## catalog
 
@@ -238,6 +245,12 @@
 | `review_connector_tool` | **destructive** | `connector`, `tool` | ADMIN ACTION (organisation admins): review one connector tool (tool = its exposed_as name) — the organisation-wide on/off switch and its effect class. |
 | `set_environment_connector_override` | write | `connector`, `environment_uuid` | ADMIN ACTION (workspace admins of the environment's workspace, or organisation admins): make every session in this environment act through this account for the connector, ahead of the workspace's default — e.g. |
 | `update_connector_tool` | write | `connector`, `tool` | ADMIN ACTION (organisation admins): the DESCRIPTOR EDITOR's save — body {base_version, description?, effect?, params?, binds_external_ref_provider?, result?, timeout_secs?}. |
+
+## controller
+
+| Tool | Effect | Required args | Purpose |
+|---|---|---|---|
+| `restart_controller` | write | `environment_uuid`, `workspace_uuid` | ADMIN ACTION (workspace admin): restart the environment's controller (recycle its pod) when it is down, stuck or stale. |
 
 ## controllers
 
@@ -300,6 +313,12 @@
 |---|---|---|---|
 | `draft_org_component_from_agent_definition` | write | `agent_definition_uuid` | Turn a selection of an agent definition's files, config entries and secret refs into a DRAFT component body — writes nothing. |
 
+## drain
+
+| Tool | Effect | Required args | Purpose |
+|---|---|---|---|
+| `drain_runner` | write | `runner_uuid` | ADMIN ACTION (company admin): drain a runner before upgrading or uninstalling it. |
+
 ## duplicate
 
 | Tool | Effect | Required args | Purpose |
@@ -333,6 +352,12 @@
 |---|---|---|---|
 | `reserve_environment` | write | `workspace_uuid` | Reserve a deployment environment for yourself, as a person (or for a work item you name), so you can work in it until you release it. |
 
+## environment_source
+
+| Tool | Effect | Required args | Purpose |
+|---|---|---|---|
+| `set_workspace_environment_source` | write | `workspace_uuid` | ADMIN ACTION (company admin): choose where this workspace's agents get their deployment environments. |
+
 ## environments
 
 | Tool | Effect | Required args | Purpose |
@@ -341,6 +366,12 @@
 | `list_environments` | read | `workspace_uuid` | List environments in a workspace (read-only). |
 | `list_environments_on_runner` | read | `runner_uuid` | ADMIN READ (company admin): list every runner environment on one runner, across your organization's workspaces that hold a grant on it. |
 | `set_workspace_environment_network_policy` | **destructive** | `environment_uuid`, `workspace_uuid` | ADMIN ACTION (workspace admin of this workspace, or company admin), DESTRUCTIVE: choose the network policy one runner environment (sandbox, deployment or build) of this workspace uses, over the workspace's assignment for its role and the… |
+
+## event-deliveries
+
+| Tool | Effect | Required args | Purpose |
+|---|---|---|---|
+| `list_event_deliveries` | read | `endpoint_uuid`, `workspace_uuid` | List the EVENT deliveries of one event endpoint (an endpoint with event_types), newest first: one row per event, with attempt counting the sends. |
 
 ## extend
 
@@ -382,6 +413,18 @@
 |---|---|---|---|
 | `get_harness_catalog` | read | — | List the coding-agent harnesses this deployment serves, with each one's identifier, label, models, autonomy levels and the model providers it consumes (the credentials it can use), plus the provider list itself. |
 
+## history
+
+| Tool | Effect | Required args | Purpose |
+|---|---|---|---|
+| `get_service_build_history` | read | `project_uuid`, `workspace_uuid` | One service's build history, newest first (project_uuid is the service's uuid in list_workspace_builds). |
+
+## hook-reset
+
+| Tool | Effect | Required args | Purpose |
+|---|---|---|---|
+| `retry_environment_reset` | write | `environment_uuid`, `workspace_uuid` | ADMIN ACTION (workspace admin): ask your team's reset hook to clean a pool environment again, for example one whose state is needs_devops after a failed or late reset. |
+
 ## import
 
 | Tool | Effect | Required args | Purpose |
@@ -397,7 +440,7 @@
 
 | Tool | Effect | Required args | Purpose |
 |---|---|---|---|
-| `get_environment_infrastructure` | read | `environment_uuid`, `workspace_uuid` | ADMIN READ (workspace admin): one environment's infrastructure — its controllers {name, version, connected, last_seen}, health, last self-test, holder, runner {uuid, name, status_word}, its infrastructure fields infra_state, infra_name… |
+| `get_environment_infrastructure` | read | `environment_uuid`, `workspace_uuid` | ADMIN READ (workspace admin): one environment's infrastructure — its controllers {name, version, version_state (current \| update_available \| unsupported \| unknown), latest_version, minimum_version, connected, last_seen} (the platform d… |
 
 ## install
 
@@ -442,7 +485,7 @@
 
 | Tool | Effect | Required args | Purpose |
 |---|---|---|---|
-| `mark_environment_clean` | write | `environment_uuid`, `workspace_uuid` | ADMIN ACTION (workspace admin): mark an environment clean, clearing its "not reset since" note after you have checked it yourself. |
+| `mark_environment_clean` | write | `environment_uuid`, `workspace_uuid` | ADMIN ACTION (workspace admin): mark an environment clean after you have checked it yourself: clears its "not reset since" note (data_not_reset) and, on a pool environment, the needs_devops state, so it can be reserved again. |
 
 ## members
 
@@ -501,6 +544,16 @@
 |---|---|---|---|
 | `get_org_library_item` | read | `kind`, `uuid` | One of your organization's own published items in full: everything list_org_library_items returns plus its files (paths only) and its published versions. |
 | `list_org_library_items` | read | — | List your organization's OWN published items — agent definitions, playbooks, sandbox profiles and workflows an organization admin has published for the rest of the organization to copy (NOT the PlatformSmith Library; that is list_libra… |
+
+## outbound-endpoints
+
+| Tool | Effect | Required args | Purpose |
+|---|---|---|---|
+| `create_outbound_endpoint` | write | `workspace_uuid` | ADMIN ACTION (workspace admin): register the outbound hook endpoint of this workspace. |
+| `delete_outbound_endpoint` | **destructive** | `endpoint_uuid`, `workspace_uuid` | ADMIN ACTION (workspace admin), DESTRUCTIVE: delete an outbound hook endpoint. |
+| `list_outbound_deliveries` | read | `endpoint_uuid`, `workspace_uuid` | List the delivery attempts of one outbound hook endpoint, newest first (the ledger: one row per attempt, including retries). |
+| `list_outbound_endpoints` | read | `workspace_uuid` | List the workspace's outbound hook endpoints: the https addresses of your team's own systems that PlatformSmith calls, signed. |
+| `update_outbound_endpoint` | write | `endpoint_uuid`, `workspace_uuid` | ADMIN ACTION (workspace admin): change an outbound hook endpoint (endpoint_uuid from list_outbound_endpoints). |
 
 ## permissions
 
@@ -600,6 +653,13 @@
 |---|---|---|---|
 | `recreate_environment` | **destructive** | `environment_uuid`, `workspace_uuid` | ADMIN ACTION (workspace admin), DESTRUCTIVE: rebuild a standing or build environment that is lost (its cluster was deleted outside the platform) or failed, keeping the same environment_uuid; what was last deployed there is deployed again. |
 
+## redeliver
+
+| Tool | Effect | Required args | Purpose |
+|---|---|---|---|
+| `redeliver_event_delivery` | write | `delivery_uuid`, `endpoint_uuid`, `workspace_uuid` | ADMIN ACTION (workspace admin, signed in as a person): send one event to your team's event endpoint again (delivery_uuid from list_event_deliveries), for example after you fixed the receiver. |
+| `redeliver_outbound_delivery` | write | `delivery_uuid`, `endpoint_uuid`, `workspace_uuid` | ADMIN ACTION (workspace admin): send one delivery to your team's endpoint again (delivery_uuid from list_outbound_deliveries), for example after you fixed the receiver. |
+
 ## register-webhook
 
 | Tool | Effect | Required args | Purpose |
@@ -617,7 +677,13 @@
 | Tool | Effect | Required args | Purpose |
 |---|---|---|---|
 | `issue_registry_pull_credential` | write | `workspace_uuid` | ADMIN ACTION (workspace admin): issue a read-only pull credential for the workspace's runner-deployed registry. |
-| `list_registry_pull_credentials` | read | `workspace_uuid` | ADMIN READ (workspace admin): list the workspace's read-only registry pull credentials — metadata only: credential_uuid, name, username, registry_host, path_prefix, state, expires_at, created_at. |
+| `list_registry_pull_credentials` | read | `workspace_uuid` | ADMIN READ (workspace admin): list the workspace's read-only registry pull credentials — metadata only: credential_uuid, name, username, registry_host, path_prefix, state, expires_at, created_at, runner_offline. |
+
+## reinstall
+
+| Tool | Effect | Required args | Purpose |
+|---|---|---|---|
+| `reinstall_controller` | **destructive** | `environment_uuid`, `workspace_uuid` | ADMIN ACTION (workspace admin), DESTRUCTIVE: reinstall the environment's controller with a NEW registration token; the old token is refused from then on, so a controller still running with it stops working. |
 
 ## release
 
@@ -625,11 +691,23 @@
 |---|---|---|---|
 | `release_environment` | write | `reservation_uuid`, `workspace_uuid` | Release an environment you reserved with reserve_environment (reservation_uuid is its reservation_id), so it can be reused. |
 
+## render
+
+| Tool | Effect | Required args | Purpose |
+|---|---|---|---|
+| `render_ops_repo` | write | `workspace_uuid` | ADMIN ACTION (workspace admin): generate the deployment files in the ops repo (profile.yaml, chart/, deploy.sh, smoke.sh, each marked GENERATED by PlatformSmith) from this workspace's own services and builds, and open or update the one r… |
+
 ## repair
 
 | Tool | Effect | Required args | Purpose |
 |---|---|---|---|
 | `repair_environment` | write | `environment_uuid`, `workspace_uuid` | ADMIN ACTION (workspace admin or the person holding the environment): retry a degraded environment's setup from the step that failed. |
+
+## rerun-failed
+
+| Tool | Effect | Required args | Purpose |
+|---|---|---|---|
+| `rerun_failed_workspace_builds` | write | `workspace_uuid` | ADMIN ACTION (workspace admin): queue again only the services whose last build failed; services that succeeded, are cancelled or are already waiting are left alone. |
 
 ## reservable
 
@@ -664,6 +742,12 @@
 |---|---|---|---|
 | `rotate_runner_token` | **destructive** | `runner_uuid` | ADMIN ACTION (company admin), DESTRUCTIVE: rotate a connected runner's credential; the new one is handed to the runner directly and the old one stops working. |
 
+## run
+
+| Tool | Effect | Required args | Purpose |
+|---|---|---|---|
+| `run_workspace_builds` | write | `workspace_uuid` | ADMIN ACTION (workspace admin): queue Dockerfile builds. |
+
 ## runner-environments
 
 | Tool | Effect | Required args | Purpose |
@@ -685,7 +769,7 @@
 
 | Tool | Effect | Required args | Purpose |
 |---|---|---|---|
-| `delete_runtime` | **destructive** | `runtime_uuid` | Delete a runtime. |
+| `delete_runtime` | **destructive** | `runtime_uuid` | Stop a runtime's sandbox; same effect as stop_runtime. |
 | `get_runtime` | read | `runtime_uuid` | Get a single runtime by its runtime_uuid. |
 | `list_runtimes` | read | — | List the caller company's runtimes. |
 | `list_workspace_runtimes` | read | `workspace_uuid` | List runtimes scoped to one workspace — the narrower view when the unscoped list_runtimes is too noisy. |
@@ -777,6 +861,14 @@
 |---|---|---|---|
 | `answer_notification` | **destructive** | `notification_uuid` | Answer, dismiss or decline a notification AS THE CALLER. |
 
+## setup
+
+| Tool | Effect | Required args | Purpose |
+|---|---|---|---|
+| `get_ops_repo_setup` | read | `workspace_uuid` | Where the workspace's ops repo setup stands: the last result, read-only (it never creates, writes or queues anything; any workspace member may read it). |
+| `recheck_ops_repo_setup` | write | `workspace_uuid` | ADMIN ACTION (workspace admin): check again: the platform looks at the ops repo again now, after a person created it, added it to the GitHub App, made it private or fixed access, or to retry a failed setup. |
+| `start_ops_repo_setup` | write | `workspace_uuid` | ADMIN ACTION (workspace admin): set up the workspace's ops repo, where PlatformSmith puts the deployment files it generates for your services. |
+
 ## signal-decisions
 
 | Tool | Effect | Required args | Purpose |
@@ -822,6 +914,12 @@
 |---|---|---|---|
 | `get_tracker_attachment` | read | `attachment_id`, `provider`, `ticket_ref`, `workspace_uuid` | Fetch ONE file attached to (or pasted into) a tracker ticket, LIVE and read-only — THIS IS THE CUSTOMER'S OWN TRACKER CONTENT, downloaded through the tracker account the organisation connected. |
 | `get_tracker_ticket` | read | `provider`, `ticket_ref`, `workspace_uuid` | Read a ticket from the organisation's connected issue tracker (provider: linear, github or jira), LIVE and read-only — THIS IS THE CUSTOMER'S OWN TRACKER CONTENT, fetched through the tracker account the organisation connected. |
+
+## undrain
+
+| Tool | Effect | Required args | Purpose |
+|---|---|---|---|
+| `undrain_runner` | write | `runner_uuid` | ADMIN ACTION (company admin): stop draining a runner so it takes new holds again. |
 
 ## unpublish
 

@@ -262,12 +262,79 @@ again instead of waiting on it.
 | Code | Meaning and next step |
 |---|---|
 | `environment_not_reservable` | You named a sandbox, a builder, a deployment an admin made unreservable, or one deployed by your own pipeline. Reserve a deployment by role instead. |
-| `environment_deployed_by_pipeline` | The environment is deployed by your own pipeline, so PlatformSmith does not deploy to it and it cannot be made reservable. Deploy through your pipeline, or have a workspace or company admin set `deployed_by` back to `platform` with `update_runner_environment`. Setting `deployed_by` on an environment that is not a deployment, or `pipeline` on an idle one, is 409 `environment_state_conflict`. |
+| `environment_deployed_by_pipeline` | The environment is deployed by your own pipeline, so PlatformSmith does not deploy to it and it cannot be made reservable. Deploy through your pipeline, or have a workspace or company admin set `deployed_by` back to `platform` with `update_runner_environment`. Setting `deployed_by` on an environment that is not a deployment, or `pipeline` on an idle one, is 409 `environment_state_conflict`. `remove_environment` on a pipeline environment detaches it and needs `acknowledge_detach=true` after the person agreed; without it the answer is this same code. |
+| `registry_unresolved` (reason `registry_unreachable_from_target`) | The image was built on a different runner than the one you are deploying to, and the target runner cannot pull it from where it was built. Show the message to the person as written. Rebuild the image on the target runner, or configure a registry that both runners can reach. Do not retry unchanged. |
+| `environment_pool_full` | The workspace takes its environments from a pool and every one is held or being reset. A person (or a work item) is refused at once: the answer lists each held environment, who holds it and until when (`held`); show that and try again later, it is retryable. Only an agent run waits in line (its answer is `queued` with `place`, `pool`, `wait_deadline`; say "waiting for an environment, Nth in line" from `place`, never `position`). A run read shows the same wait as `environment_reservation`; if the wait ends unserved the status says `timed_out` with the same `held` list. |
+| `environment_needs_devops` (reason `restore_failed`, `reset_failed`, `reset_timed_out`, `destroy_failed`, `destroy_timed_out`, `hook_undeliverable`) | A pool environment named by uuid needs your team's attention: its code restore or data reset failed. A workspace admin runs `retry_environment_reset`, or `mark_environment_clean` once they have checked it. `retry_environment_reset` is refused (409) when the code restore failed: check the environment, then mark it clean; do not retry in a loop. `list_runner_environments` shows `needs_devops` and, on a `resetting` environment, `reset` with its deadline; `runtime_version_problems` names a runtime the platform refused and the sandbox image to rebuild from. |
+| `hook_endpoint_missing` | `retry_environment_reset` found no outbound endpoint of the workspace that subscribes to `reset`. Set one up first with `create_outbound_endpoint`. |
+| `outbound_url_refused` (`errors[0].reason`) | PlatformSmith will not call that address: hook URLs must be https and resolve only to public addresses, and are checked again at every delivery. The reason names the rule that failed (for example `scheme_not_https`, `private_address`, `resolve_failed`); fix the address and save again. |
+| `signing_secret_not_found` | `signing_secret_name` must be the name of an existing workspace secret (listed on the workspace's Secrets page). Create the secret first; never put its value in the endpoint. |
+| `hook_action_not_supported` | Only `reset` and `destroy` can be subscribed to now; `create` and `deploy` are in review and not supported yet. `errors[0].value` names the word. |
+| `validation_failed` on `#/event_types` | An outbound endpoint serves either `actions` (reset, destroy) or `event_types` (`environment.reserved`, `.released`, `.reset_done`, `.reset_failed`), never both and never neither, and an update cannot switch its kind. Create a second endpoint for the other kind. |
+| `rate_limited` on `redeliver_event_delivery` | At most 10 redeliveries a minute per endpoint. Wait `retry_after_seconds` from the answer; do not loop. |
+| No events arrived | `list_event_deliveries` for the event endpoint: `retrying` or `failed` rows give `http_status` and `error_class` (fix the receiver, then `redeliver_event_delivery`); no rows means the endpoint is disabled, subscribes to other event types, or nothing happened in the environment. Receivers dedupe on `X-PS-Event-Id`; the same id is sent on every retry. |
+| `warnings: ["runner_not_connected"]` on `issue_registry_pull_credential` or `rotate_registry_pull_credential`, or `runner_offline: true` on a credential | The credential is accepted but stays `pending` until the runner connects. Start the runner; do not issue another. |
+| `hook_action_taken` | The workspace already has an enabled outbound ACTION endpoint (one is allowed; event endpoints do not count). Update or disable that one with `update_outbound_endpoint`. |
+| `hook_operation_settled` | `redeliver_outbound_delivery` came too late: the reset or destroy it belongs to has finished. Use `retry_environment_reset` to run a reset again. |
 | `runner_not_connected` | The runner that would create the environment is offline. Try again when it is back; `list_workspace_runners` shows its status. |
-| `runner_unavailable` | No usable runner: the workspace's default is missing, offline, revoked or not granted. A workspace admin picks another with `set_workspace_default_runner`. |
+| `runner_unavailable` | No usable runner: the workspace's default is missing, offline, revoked or not granted. A workspace admin picks another with `set_workspace_default_runner`. With `reason: runner_draining`, a company admin is draining the runner and it takes no new holds: use another runner, or ask an admin whether to `undrain_runner` it. |
 | `runner_full` | The runner is at its environment limit. Release or remove an environment, or ask a company admin to raise the limit. |
 | `runner_limit_below_in_use` | The limit cannot go below the environments in use (the answer says how many, builders included). Remove some first. This is set in the app. |
 | `runner_removal_unconfirmed` | Revoking the runner or a grant would end live environments. The answer lists them (name, role, workspace, whether held). **Show that list to the person and ask.** Only if they agree, call again with `confirm_environments` set to exactly those uuids. Never confirm for them, and never reuse a list they did not see: if it changed, you get a new 409 with the current list. |
+
+## A runner or controller is out of date, or a runner must be taken out of use
+
+`get_runner` and `list_runners` (runners) and `get_environment_infrastructure` (controllers) give a
+`version_state`: `current`, `update_available`, `unsupported` or `unknown` (say unknown; do not guess).
+`unsupported` is a warning: nothing is refused because of it.
+
+- **Controller:** it does not update on its own. If the person agrees, `reinstall_controller` updates it.
+- **Runner:** `get_runner` gives `upgrade` and `uninstall` commands, or null when none is offered. Show them to
+  the person, joined with ` && `, to run on the runner's host or cluster. Neither you nor PlatformSmith upgrades
+  or uninstalls a runner. If they started the runner under another name, they must
+  substitute both the container name and the state volume name in every command: with only the container name
+  changed, the new runner starts on an empty state volume and has lost its registration. Flags an
+  admin added by hand are not in the command.
+- **Draining first:** ask the person, then `drain_runner`. New work is refused and current work continues;
+  sandboxes in environments a workspace already has can still start. Read `get_runner` until `drain.state` is
+  `drained` (no active hold, running sandbox, running build or
+  running operation such as a reset). Environments can remain. `undrain_runner` lets
+  the runner take new holds again.
+
+## The environment's controller is down or stale
+
+Both tools are admin actions; the sandbox and runtime keep running. `restart_controller` needs an **active or
+degraded** environment; `reinstall_controller` also works on an **idle** one.
+Try `restart_controller` first (recycles the controller pod). If the controller still does not come back, or
+its registration token is lost or stale, use `reinstall_controller`: it issues a new token and the old one is
+refused, so confirm with the person first. Both answer 202 with an operation; poll `get_environment_operation`.
+
+| Code | Meaning and next step |
+|---|---|
+| `environment_state_conflict` (409) | The environment is not in a state the tool accepts (restart: active or degraded; reinstall: active, degraded or idle). The answer names its `state` and `allowed`; use one of those (`reinstall_controller`; `recreate` and `repair` are `recreate_environment` and `repair_environment`). |
+| `environment_op_in_progress` (409) | Another operation is running on the environment. Wait for it to settle, then try again. |
+| `runner_not_connected` (409) | The runner that holds the environment is offline (`runner_uuid` names it). Start the runner, then try again. No operation was created. |
+| `runner_not_capable` (409) | The runner's version cannot serve the request (`runner_uuid`, `capability`). Update the runner, then try again. |
+
+## A build or the ops repo setup was refused or is stuck
+
+| Code or state | Meaning and next step |
+|---|---|
+| 400 on `run_workspace_builds` | The body must be exactly one of `project_ids` (1–200 services) or `all: true`. Send one, never both. |
+| 404 on `run_workspace_builds` | A listed service is not in this workspace; nothing was queued. Read `list_workspace_builds` for the right ids and send again. |
+| `already_queued` (in a 202 answer) | Not an error: those services were already waiting or building and were not queued twice. |
+| A build waits | Builds run one at a time per workspace. `queue.place` says how far back it is; the one running now is `{running, 0, 0}`. |
+| 404 on `get_ops_repo_setup` | Setup was never started for this workspace. A workspace admin runs `start_ops_repo_setup`. |
+| `ops_repo_name_taken` (409) / state `name_taken` | A repository with that name holds other files and no marker for this workspace. The person renames it, or adds `.platformsmith/ops.yaml` if it really is this workspace's ops repo, then check again. |
+| state `waiting_for_repo` | The GitHub App may not create repositories. A person creates the empty private repository named in `message` and adds it to the GitHub App; then a workspace admin checks again with `recheck_ops_repo_setup`. Do not loop on it: it looks again at most every 10 seconds. |
+| `ops_repo_not_ready` (409) | `render_ops_repo` runs only from `ready`, `pr_open` or `failed` with `render_failed`. While builds or rendering run, wait for `pr_open` (the platform opens the pull request itself), then render again if you need to. |
+| `failed` (any reason) | Check again (`recheck_ops_repo_setup`) retries every failed reason except `render_failed`, whose retry is `render_ops_repo`. Checking again is admin-only. |
+| `failed` (`scm_unavailable`, `create_failed`) | GitHub could not be reached, or the repository could not be created. A person checks the GitHub connection or waits a moment; then check again. |
+| `failed` (`permission_denied`) | The GitHub App cannot use the repository. A person grants it access, or creates the repository; then check again. |
+| `failed` (`repo_not_private`) | The repository is public, a fork or archived, so PlatformSmith will not use it. A person makes it a private repository that is not a fork and not archived; then check again. |
+| `failed` (`render_failed`) | The files could not be generated. Call `render_ops_repo` to try again; if it fails again, read the failed builds in `list_workspace_builds`. |
+| 403 on `recheck_ops_repo_setup` | Checking again is a workspace admin's act. Read `get_ops_repo_setup` instead and ask an admin to check again. |
+| Environments still use the old files | Setup never switches `environment_source`. A person chooses it at the page `next.link` names, after the pull request is merged. |
 
 ## A tool returned 403
 
