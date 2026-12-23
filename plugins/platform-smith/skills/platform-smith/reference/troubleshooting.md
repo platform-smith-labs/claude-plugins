@@ -30,7 +30,9 @@ the failure came from the platform or from the MCP server itself:
    have (leave out one you do not have; an empty one is refused with 422 and nothing is sent, never dropped: dropping it would widen the answer). Its `setup` block says which of the
    workspace's environments are set up and why one is waiting. This is the pre-flight; call it first when a launch fails for no obvious reason.
 2. **`get_workspace_controllers_summary`** — **a disconnected controller looks exactly like a stuck
-   launch.** If nothing is connected, there is nothing wrong with your request.
+   launch.** If nothing is connected, there is nothing wrong with your request. If `list_environments` is empty,
+   the workspace has no runner yet (`list_workspace_runners`): a company admin installs one in the app and grants
+   it. If the environment exists but is offline, its runner or that machine must be started again.
 3. A launch or session that starts a sandbox refused 409 `environment_not_ready` means that sandbox is not active yet (still being set up, or its isolation is not proven): wait for setup, check `get_readiness`, try again.
 4. **`get_task`** on the `task_uuid` the launch returned; **`get_task_responses`** for what it
    produced.
