@@ -452,6 +452,9 @@ the usual reason a graph that validated cleanly still dies:
   project *data*, not a task array. Use `fork_tasks` + `fork_inputs`.
 - A fan-out over N repos where only k have work is **normal**: `git-open-pr` classifies "no commits
   between" as a SKIP with a reason, not an error.
+- Projects of one run that share a repo each work on their **own branch**. Add one `git-open-pr` step
+  per project, each with its own `project_uuid`, and leave `head` out. One step per repo would miss the
+  other project's work.
 
 ## Workflow copies, history and updates
 
