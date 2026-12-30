@@ -22,10 +22,15 @@ Words used here:
 
 Ask one question about the work: **can the agent have its own private copy of everything this needs?**
 
-- **Yes**, also if the app has several parts, a database or outside services with test keys: the app can run in a sandbox. That needs
+- **Yes**, also if the app has several parts, a database of its own or outside services with test keys: the app can run in a sandbox. That needs
   no charts, registry or webhook, and takes one sitting. Tell the person, suggest the guide for setting up an app in a sandbox, and
   offer to stop here. Size alone is no reason for an environment.
-- **No**, because it needs shared or internal company systems, or the work changes the charts themselves: go on here.
+- **No**, because it needs shared or internal company systems, or the work changes the charts themselves: go on here. A shared
+  system that can't be copied means no, even if you could build a stand-in for it. Name the sandbox with a stand-in as the
+  second choice, and say what the stand-in would miss.
+- **A shared or live company system is the team's decision.** Suggest a test copy or an own database first, and say what could go
+  wrong with the shared one: a change there reaches everyone who uses it. If the team wants to use it anyway, that is fine. Ask what
+  agents may read and change there, suggest an account with only those rights, and write the answer down. Never choose it yourself.
 
 This guide changes charts or manifests that exist. If the team has none, for example because it deploys with Docker Compose, say
 plainly that they must be written first, before anyone starts with step 1.
@@ -116,6 +121,9 @@ default before step 2. The workspace's registry must be one that this runner can
 1. Which databases, queues and other services are **shared** with other people or environments?
 2. What may an agent change or delete, and what never? Name the shared parts in your question.
 3. How does data get back to a known start: a script, a database copy, or a fresh database each time?
+4. If a service installs **private packages**: how does the team's own build sign in to the registry (names only, never a value),
+   and can the image build reach it? Name the packages and the registry. If the build needs a token or the company network, say
+   that this must be solved before step 2.
 
 **Done when** the person agreed to the list and the answers are in the file.
 

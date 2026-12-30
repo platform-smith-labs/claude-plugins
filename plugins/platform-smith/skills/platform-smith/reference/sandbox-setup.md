@@ -31,12 +31,19 @@ Ask one question about the work: **can the agent have its own private copy of ev
 
 | What you find | Route |
 |---|---|
-| The apps, and databases or queues that can start empty or with made-up data | This guide |
-| Outside services with test keys, a test mode or a stand-in, such as payments or email | This guide |
-| A shared or internal company system that can't be copied | Dev environment |
+| The apps, and databases or queues of their own that can start empty or with made-up data | This guide |
+| Outside services with test keys, a test mode or a stand-in, such as payments or email; company services with test keys, a test mode, a test copy that a sandbox may use, or their maker's own stand-in | This guide |
+| A shared or internal company system that can't be copied, even if you could build a stand-in for it | Dev environment |
 | The work changes the team's Kubernetes charts themselves | Dev environment |
 
+- **A team can choose to let agents use the shared system itself.** That is the dev environment route: a sandbox never connects to
+  a shared or live company system.
 - **Size does not decide.** If the app is too big for one sandbox, say so and name the part that is.
+- **"Can't be copied"** means that this repository can't create it, because another team owns its structure or behaviour. A
+  database that the app's own migrations create can start empty here, also when its real data must never be copied.
+- **The shared system decides, not the charts.** If there is one that can't be copied, suggest the dev environment, also when
+  there are no charts yet. Offer a sandbox with a stand-in as the second choice: say what the
+  stand-in would miss, and ask whether that is enough for the work. If the team says yes, go on with this guide.
 - **A dev environment needs Kubernetes charts or manifests, a container registry and a webhook.** If the team has none of
   these, say plainly that charts must be written first. A compose file is not enough.
 - Tell the person which route you suggest and why, in two or three sentences, and wait for a yes.
@@ -49,10 +56,20 @@ README can be old: what CI runs is usually true. Note:
 - **Apps:** each one that must run, its folder, its start command with hot reload, its port, and an address that shows it is up.
 - **Services:** databases, caches and queues, with the version the team uses.
 - **Order:** what must exist before the apps start, such as migrations and test data.
-- **Jobs and tests:** what is run on demand, and how the tests run.
+- **Jobs and tests:** what is run on demand, and how the tests run. Look at how each group of tests starts what it needs.
+- **What needs Docker:** tests that start containers (such as Testcontainers), and apps that a tool starts through Docker (such
+  as Compose or .NET Aspire). Docker does not run in a sandbox. Start those apps and services directly instead. Leave out the
+  tests that can't run without Docker, and tell the person which ones.
+- **Private packages:** packages that come from the team's own registry or a private repository. Look in `.npmrc`, `pip.conf`,
+  `NuGet.config`, `settings.xml` and the package files. Note the package, the registry's address and the token's variable name.
+  These files can hold a token, also on a line with an address: never print such a file or line as it is. Show only names and
+  hosts, with every token, password and user part of an address cut off. If a token's value is in the repository, tell the
+  person to replace it.
 - **Settings:** each variable. Which have a safe local value, and which are keys that only the team has?
 
-Show the person the list. Ask about what is unclear, and about each missing key: a test key, a stand-in, or go without?
+Show the person the list. Ask about what is unclear, and about each missing key: a test key, a stand-in, or go without? For each
+private registry, ask which secret holds a token that can only read (its name, never its value), and whether a sandbox can
+reach the registry. If only the company network can, say that the install fails until an admin gives the sandbox a way there.
 
 ## Step 2: Write the two files
 
@@ -85,6 +102,9 @@ A background worker has no `port` and no `check`: it counts as up while its proc
 - It listens on all addresses (`0.0.0.0`), not only inside the sandbox. Many dev servers need an option for this, such as `--host 0.0.0.0` for Vite.
 - A page calls its API through its own address, for example with the dev server's proxy. A fixed `localhost` address in the page works for you
   but not in a person's browser. If the app has one, tell the person and suggest the smallest change.
+- In a sandbox, public websites can resolve to a private address, because traffic goes through a gateway. An app that fetches
+  pages, previews or webhooks may refuse private addresses, often without an error. If the app has a setting that allows
+  them, set it in the sandbox's local settings only, never in the team's defaults. If it has none, tell the person.
 - Some dev servers refuse addresses they don't know. Vite accepts any address that ends in `.localhost`. If your workspace opens apps on its own domain, add that domain
   to `server.allowedHosts`.
 
@@ -223,8 +243,9 @@ esac
   Use the team's major version. If a package or a combination is not there, the install says so: try the next major version
   and tell the person, or download the maker's own build into the home folder.
 - Node 22 and 24, Python 3.10, Go and Rust are there. For another version, add it to `PACKAGES`.
-- **A sandbox can use up to 8 GB of memory and 8 CPUs** unless an admin changed it. If a process is killed, ask a workspace
-  admin to raise the memory limit in the environment's settings.
+- **A sandbox can use up to 8 GB of memory and 8 CPUs** unless an admin changed it. At the memory limit, everything in it is
+  stopped, the agent too, and nobody is told why. Development servers, search services and test browsers use the most. A
+  workspace admin can raise the limit in the environment's settings.
 - **Addresses the setup needs:** `github.com` with its download host, `conda.anaconda.org`, and the team's package registry. If the
   workspace limits the network, an admin must allow them.
 
@@ -238,6 +259,9 @@ esac
 - **No value that looks like a key in the files you write**, and no address with a password in it, such as `postgres://user:password@host`. Not even a
   public default for local use, such as Supabase's local keys: PlatformSmith leaves a file with one out of the branch. Read the value from the team's
   own example settings. If only this sandbox uses it, part 2 can make one up, once, and write it to the settings file that Git ignores, for example with `head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n'`.
+- **A private registry's token** never stays on disk. In part 3, let the package manager read it from the variable, or from a
+  temporary settings file that the script deletes when it ends. When an agent runs the script again, the variable is not there
+  and a clean install such as `npm ci` would first delete the packages. So without the variable, keep what is installed.
 - If a key is missing, start the app without it when that works, and say what is off. Otherwise stop and name the key.
 - **Payments and email:** prefer the vendor's test mode, or a small local stand-in such as a mailbox that shows what was sent.
 
@@ -246,7 +270,15 @@ esac
 1. Run `bash .platform-smith/sandbox/setup.sh`. If no root is available here either, this is a fair test. On the person's own
    computer it is not: go to step 4 and test in a sandbox.
 2. Run it a second time. It must end well again.
-3. Check with `setup.sh status`, restart one app, run each job and each test once.
+3. Check with `setup.sh status`, restart one app, run each job and each test once. For a worker or a job, look at what it made,
+   such as the saved file or the row: a log that says it succeeded is no proof. **Browser tests and other heavy tests can
+   use up the memory:**
+   - Run one group at a time, with one worker (such as `--workers=1`). Put that in the command in `apps.json`, for later agents.
+   - Run long tests in the background, and look at the memory in use, in bytes, before and during the run:
+     `awk '$1=="anon"||$1=="shmem"{s+=$2} END{print s}' /sys/fs/cgroup/memory.stat`. A development server grows with each page.
+     At three quarters of `/sys/fs/cgroup/memory.max` (`max` means no limit), stop the tests and restart the development server.
+   - If a large browser suite doesn't fit, run a few of its files. Put only what fits in `apps.json`. In `AGENTS.md`, the pull
+     request and your report, say which tests ran, which did not and why, and that a higher limit may help.
 4. Follow one path that a user takes, in a browser if you can: sign in, change something, see it saved. Playwright
    installs its own browser without root: `npx playwright install chromium`. Do that in a folder outside the repository.
 5. Change one line of a page and one of the API. Both must show without a new setup: ask each app for the changed text. Then undo both.
@@ -324,6 +356,6 @@ in a browser, the links are on the session's page. Tell them in a few lines: wha
 | `address already in use` | An older copy runs. `setup.sh stop <app>`, then restart it. |
 | The app is up, but its check fails | The check needs something that isn't there yet. Read `~/.apps/<app>.log`. |
 | The apps stop when the script ends | They were not started through `setup.sh`. Don't start them with a plain `&`. |
-| A process disappears, or `Killed` | Memory. Ask for a bigger limit, or stop an app that this work doesn't need. |
+| A process disappears, or `Killed`, or the whole sandbox is replaced during heavy work | Memory. Don't repeat the same step. Run less at once, stop an app that this work doesn't need, or ask for a bigger limit. |
 | A download hangs or is refused | The workspace may limit the network. Name the address to an admin. |
 | The setup ends with a timeout | Look at which step was the last. Raise the timeout, or prepare less data. |
