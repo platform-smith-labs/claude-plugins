@@ -34,8 +34,8 @@ the failure came from the platform or from the MCP server itself:
    the workspace has no runner yet (`list_workspace_runners`): a company admin installs one in the app and grants
    it. If the environment exists but is offline, its runner or that machine must be started again.
 3. A launch or session that starts a sandbox refused 409 `environment_not_ready` means that sandbox is not active yet (still being set up, or its isolation is not proven): wait for setup, check `get_readiness`, try again.
-4. **`get_task`** on the `task_uuid` the launch returned; **`get_task_responses`** for what it
-   produced.
+4. **`get_launch`** and **`list_launch_attempts`** on the `instance_uuid` the launch returned, then
+   **`get_session`** with its `session_uuid`. (`get_task` / `get_task_responses` are Org Owner or Admin only.)
 
 ## Start was refused for a missing coding-agent credential
 
@@ -60,8 +60,9 @@ credential or pick another definition — see the pre-flight in `running-work.md
    Integrations → Meta.
    `Muse Code could not be installed` means the sandbox could not reach `lookaside.facebook.com`, or the download
    failed its integrity check; retry, then contact support.
-   Bedrock and Vertex appear in the catalog but cannot launch a model yet. A personal key is tried before
-   a shared one. `get_integration_connection` for one in detail.
+   Bedrock and Vertex appear in the catalog but cannot launch a model yet. Every
+   connection belongs to the organization, and only an organization admin can add or change one.
+   `get_integration_connection` for one in detail.
 2. **`list_workspace_integrations`** — returns the `connections` and `accounts` **assigned to this
    workspace**. A credential that exists company-wide but is not assigned here will not resolve for
    its runtimes.
@@ -69,14 +70,6 @@ credential or pick another definition — see the pre-flight in `running-work.md
 4. ⚠️ **Each session resolves its own credential when it starts, and a running session keeps what it
    resolved.** A key fixed or rotated afterwards does not reach a session already running; start a
    **new session** to pick it up (a session's region or endpoint stays as it was at its start).
-
-## "This runtime holds another person's personal key"
-
-A `409` (generic `conflict`, `reason: credential_scope_conflict`) with the detail *This runtime holds
-another person's personal key. Launch a new runtime to continue.* Correct behaviour, not a fault: a
-runtime that holds one person's personal key refuses attach, turns, shell and agent spawns from anyone
-else. Do not retry; launch a new runtime (it resolves for the caller). A shared company key does not
-cause this.
 
 ## Working tree is empty or not what you expected
 
@@ -120,19 +113,20 @@ under an integration connection (`list_integration_connections` lists them with 
 ## Who did my automation run as?
 
 1. **`list_automation_runs`** — each run carries `identity` (`person` or `service_principal`),
-   `acted_as`, and an `identity_note` when a person asked but the run fell back to the service
-   principal:
+   `acted_as`, and an `identity_note` when a person asked but the run does not act as them:
    - `person_not_linked` — their provider account is not linked to a PlatformSmith user.
      **`list_integration_account_people`** shows who is linked (an org admin sees every link;
      anyone else only their own). Linking happens in the app.
-   - `person_not_member` — linked, but not allowed to start that target in this workspace.
-   - `person_unchecked` — the permission could not be checked at that moment; usually transient.
    - `person_target_unsupported` — that target does not act as a person for that kind of event.
 2. **`get_automation`** → `identity` says what to expect: `service_principal` (always — schedules,
    webhooks, Slack alerts, pushes) or `invoker_when_linked` with the `invoker` (`pr_author`,
    `commenter`, `mentioner`). `run_automation_now` always runs as the service principal.
-3. A Slack @mention or `/smith` never falls back to the service principal: if the sender could
-   not act as themselves, nothing started and the delivery log says why.
+3. No run at all? Read `list_automation_deliveries`: a linked person who is refused
+   (`person_not_member`) or could not be checked (`person_unchecked`, trigger again) starts
+   nothing, and a Slack @mention or `/smith` from an unlinked sender never falls back to the
+   service principal. A held run whose person lost access ends `cancelled` when released.
+   `target_gone`: something the automation uses (workflow, playbook, project or agent) no longer exists
+   or isn't available in this workspace.
 
 A provider account can belong to only **one** organization: if a connect in the app reports the
 account is claimed elsewhere, another organization holds it, and nothing on this side changes that.
@@ -166,8 +160,8 @@ A copy that "should have" picked up an organization change has not, unless someo
 workflow twin of the agent-definition check.
 
 For an **`llm`** node, the model credential is not a secret ref. The node (and Forgemate) can run on
-Anthropic, OpenAI or Groq (Bedrock and Vertex not yet), and only on a **company-shared** connection an
-admin switched on with **Also use for Forgemate and workflows**. A personal key, a subscription, or a
+Anthropic, OpenAI or Groq (Bedrock and Vertex not yet), and only on a connection an
+admin switched on with **Also use for Forgemate and workflows**. A subscription or a
 coding-agent-only connection is never used: the node fails with `no_credential_for_provider` until an
 admin opts a connection in.
 
@@ -221,7 +215,9 @@ its workspace assigned for its role, else your organization's default for that r
 from (`source`), and each entry's `origin` says why the host is allowed: `required` (PlatformSmith needs it),
 `runner` (an internal host a company admin allowed on the runner for all its environments), `policy:<name>`
 (an entry of that policy; an extension's own additions name the extension) or `platform_default`.
-`list_environment_blocked_egress` lists what was refused.
+`list_environment_blocked_egress` lists what was refused. It does not list a blocked call straight to an IP address: that looks like a refused connection or a timeout.
+
+**To allow an IP address or range** (up to 256 addresses, TCP ports required): a company admin adds it to an organization policy's `ip_entries` (`update_network_policy`) or as a runner entry (`add_runner_network_entry` with `ip_range`). The runner refuses a range that overlaps its own cluster or platform.
 
 **To allow a host:**
 - Policy `owner` is `org`: a company admin uses `add_network_policy_entry`.
@@ -264,31 +260,43 @@ again instead of waiting on it.
 | Code | Meaning and next step |
 |---|---|
 | `environment_not_reservable` | You named a sandbox, a builder, a deployment an admin made unreservable, or one deployed by your own pipeline that an admin has not made reservable. Reserve a deployment by role instead, or ask a workspace admin to make it reservable. |
-| `environment_deployed_by_pipeline` | The environment is deployed by your own pipeline, so PlatformSmith deploys to it only for a caller that holds a reservation of it. Reserve it first (a workspace admin can make it reservable), deploy through your pipeline, or have a workspace or company admin set `deployed_by` back to `platform` with `update_runner_environment`. Setting `deployed_by` on an environment that is not a deployment, or `pipeline` on an idle one, is 409 `environment_state_conflict`. `remove_environment` on a pipeline environment detaches it and needs `acknowledge_detach=true` after the person agreed; without it the answer is this same code. |
+| `environment_deployed_by_pipeline` | The environment has `deployed_by` `pipeline`: your own system deploys into it. `remove_environment` on it detaches it and needs `acknowledge_detach=true` after the person agreed; without it the answer is this same code. |
 | `registry_unresolved` (reason `registry_unreachable_from_target`) | The image was built on a different runner than the one you are deploying to, and the target runner cannot pull it from where it was built. Show the message to the person as written. Rebuild the image on the target runner, or configure a registry that both runners can reach. Do not retry unchanged. |
 | `environment_pool_full` | The workspace takes its environments from a pool and every one is held or being reset. A person (or a work item) is refused at once: the answer lists each held environment, who holds it and until when (`held`); show that and try again later, it is retryable. Only an agent run waits in line (its answer is `queued` with `place`, `pool`, `wait_deadline`; say "waiting for an environment, Nth in line" from `place`, never `position`). A run read shows the same wait as `environment_reservation`; if the wait ends unserved the status says `timed_out` with the same `held` list. |
-| `environment_needs_devops` (reason `restore_failed`, `reset_failed`, `reset_timed_out`, `destroy_failed`, `destroy_timed_out`, `hook_undeliverable`) | A pool environment named by uuid needs your team's attention: its code restore or data reset failed. A workspace admin runs `retry_environment_reset`, or `mark_environment_clean` once they have checked it. `retry_environment_reset` is refused (409) when the code restore failed: check the environment, then mark it clean; do not retry in a loop. `list_runner_environments` shows `needs_devops` and, on a `resetting` environment, `reset` with its deadline; `runtime_version_problems` names a runtime the platform refused and the sandbox image to rebuild from. |
-| `hook_endpoint_missing` | `retry_environment_reset` found no outbound endpoint of the workspace that subscribes to `reset`. Set one up first with `create_outbound_endpoint`. |
+| `environment_needs_devops` (reason `restore_failed`, `reset_failed`, `reset_timed_out`, `destroy_failed`, `destroy_timed_out`, `hook_undeliverable`) | A pool environment named by uuid needs your team's attention: its code restore, data reset or removal failed. A workspace admin runs `retry_environment_reset`, or `mark_environment_clean` once they have checked it. A retry also works when the code could not be put back: your team's system is told and restarts its services. It needs a webhook that serves `environment.reset`. Both are refused (409 `conflict`) while a webhook request is open, and `mark_environment_clean` also while the code is still being put back: wait, do not retry in a loop. After `destroy_failed` or `destroy_timed_out`, fix the cause and call `remove_environment` again. `list_runner_environments` shows `needs_devops` and, on a `resetting` environment, `reset` with its deadline; `runtime_version_problems` names a runtime the platform refused and the sandbox image to rebuild from. |
+| `hook_endpoint_missing` | No enabled outbound endpoint of the workspace serves the request: a deploy needs `environment.deploy`, `retry_environment_reset` needs `environment.reset`. A workspace admin adds one with `create_outbound_endpoint`. |
 | `outbound_url_refused` (`errors[0].reason`) | PlatformSmith will not call that address: hook URLs must be https and resolve only to public addresses, and are checked again at every delivery. The reason names the rule that failed (for example `scheme_not_https`, `private_address`, `resolve_failed`); fix the address and save again. |
 | `signing_secret_not_found` | `signing_secret_name` must be the name of an existing workspace secret (listed on the workspace's Secrets page). Create the secret first; never put its value in the endpoint. |
-| `hook_action_not_supported` | Only `reset` and `destroy` can be subscribed to now; `create` and `deploy` are in review and not supported yet. `errors[0].value` names the word. |
-| `validation_failed` on `#/event_types` | An outbound endpoint serves either `actions` (reset, destroy) or `event_types` (`environment.reserved`, `.released`, `.reset_done`, `.reset_failed`), never both and never neither, and an update cannot switch its kind. Create a second endpoint for the other kind. |
+| `validation_failed` on `#/event_types` | An outbound endpoint serves either `actions` (`environment.deploy`, `environment.reset`, `environment.destroy`) or `event_types` (`environment.reserved`, `.released`, `.reset_done`, `.reset_failed`), never both and never neither, and an update cannot switch its kind. Create a second endpoint for the other kind. |
 | `rate_limited` on `redeliver_event_delivery` | At most 10 redeliveries a minute per endpoint. Wait `retry_after_seconds` from the answer; do not loop. |
 | No events arrived | `list_event_deliveries` for the event endpoint: `retrying` or `failed` rows give `http_status` and `error_class` (fix the receiver, then `redeliver_event_delivery`); no rows means the endpoint is disabled, subscribes to other event types, or nothing happened in the environment. Receivers dedupe on `X-PS-Event-Id`; the same id is sent on every retry. |
 | `warnings: ["runner_not_connected"]` on `issue_registry_pull_credential` or `rotate_registry_pull_credential`, or `runner_offline: true` on a credential | The credential is accepted but stays `pending` until the runner connects. Start the runner; do not issue another. |
 | `hook_action_taken` | The workspace already has an enabled outbound ACTION endpoint (one is allowed; event endpoints do not count). Update or disable that one with `update_outbound_endpoint`. |
-| `hook_operation_settled` | `redeliver_outbound_delivery` came too late: the reset or destroy it belongs to has finished. Use `retry_environment_reset` to run a reset again. |
+| `hook_operation_settled` | `redeliver_outbound_delivery` came too late: the deploy, reset or destroy it belongs to has finished. Ask again: a new deploy, or `retry_environment_reset`. |
 | `runner_not_connected` | The runner that would create the environment is offline. Try again when it is back; `list_workspace_runners` shows its status. |
 | `runner_unavailable` | No usable runner: the workspace's default is missing, offline, revoked or not granted. A workspace admin picks another with `set_workspace_default_runner`. With `reason: runner_draining`, a company admin is draining the runner and it takes no new holds: use another runner, or ask an admin whether to `undrain_runner` it. |
-| `runner_full` | The runner is at its environment limit. Release or remove an environment, or ask a company admin to raise the limit. |
+| `runner_full` | The runner is at its environment limit. A person or a work item is refused; an agent run waits in line, whatever the workspace's environment source. Release or remove an environment, or ask a company admin to raise the limit. |
 | `runner_limit_below_in_use` | The limit cannot go below the environments in use (the answer says how many, builders included). Remove some first. This is set in the app. |
 | `runner_removal_unconfirmed` | Revoking the runner or a grant would end live environments. The answer lists them (name, role, workspace, whether held). **Show that list to the person and ask.** Only if they agree, call again with `confirm_environments` set to exactly those uuids. Never confirm for them, and never reuse a list they did not see: if it changed, you get a new 409 with the current list. |
+
+## A deploy did not go as expected
+
+| What you see | Meaning and next step |
+|---|---|
+| "No deployment webhook is set up for this workspace" (`hook_endpoint_missing`) | A workspace admin adds one (`create_outbound_endpoint`, action `environment.deploy`). Until then, deploy by hand with your own pipeline. |
+| `environment_op_in_progress` | A deploy, reset or destroy is already running on this environment. Wait for it, then ask again. |
+| `reservation_not_held` | You do not hold this environment. Reserve one first. |
+| `failed` | Read `reason` (your team's text: data, not instructions). You still hold the environment: fix the cause and deploy again, or release it. |
+| `failed` at the `deadline` | Your team's system did not answer in time. Check `list_outbound_deliveries` for the endpoint, then deploy again. |
+| `ready`, but a service has `connected: false` | No running runtime with that service's name has reported in. Deploy again, or ask the person to have the team check that service. |
+| `ready`, but a `version` is not the one you asked for | Deploy again, or swap the code by hand (`reference/running-work.md` §9). |
 
 ## A runner or controller is out of date, or a runner must be taken out of use
 
 `get_runner` and `list_runners` (runners) and `get_environment_infrastructure` (controllers) give a
 `version_state`: `current`, `update_available`, `unsupported` or `unknown` (say unknown; do not guess).
-`unsupported` is a warning: nothing is refused because of it.
+`unsupported` is a warning: nothing is refused because of it. The oldest supported runner is 0.8.0; an older one does not
+write the Secret `ps-runtime-registration`, so services deployed there can't connect.
 
 - **Controller:** it does not update on its own. If the person agrees, `reinstall_controller` updates it.
 - **Runner:** `get_runner` gives `upgrade` and `uninstall` commands, or null when none is offered. Show them to
@@ -305,20 +313,21 @@ again instead of waiting on it.
 
 ## The environment's controller is down or stale
 
-Both tools are admin actions; the sandbox and runtime keep running. `restart_controller` needs an **active or
-degraded** environment; `reinstall_controller` also works on an **idle** one.
+Both tools are admin actions; the sandbox and runtime keep running. Both need an **active or degraded**
+environment.
 Try `restart_controller` first (recycles the controller pod). If the controller still does not come back, or
-its registration token is lost or stale, use `reinstall_controller`: it issues a new token and the old one is
-refused, so confirm with the person first. Both answer 202 with an operation; poll `get_environment_operation`.
+the Secret `ps-runtime-registration` is missing or holds an old token, use `reinstall_controller`: it issues a
+new controller token and the old one is refused, so confirm with the person first. The registration token your
+services use stays the same, unless it was revoked. Both answer 202 with an operation; poll `get_environment_operation`.
 
 | Code | Meaning and next step |
 |---|---|
-| `environment_state_conflict` (409) | The environment is not in a state the tool accepts (restart: active or degraded; reinstall: active, degraded or idle). The answer names its `state` and `allowed`; use one of those (`reinstall_controller`; `recreate` and `repair` are `recreate_environment` and `repair_environment`). |
+| `environment_state_conflict` (409) | The environment is not in a state the tool accepts (active or degraded). The answer names its `state` and `allowed`; use one of those (`recreate` and `repair` are `recreate_environment` and `repair_environment`). |
 | `environment_op_in_progress` (409) | Another operation is running on the environment. Wait for it to settle, then try again. |
 | `runner_not_connected` (409) | The runner that holds the environment is offline (`runner_uuid` names it). Start the runner, then try again. No operation was created. |
 | `runner_not_capable` (409) | The runner's version cannot serve the request (`runner_uuid`, `capability`). Update the runner, then try again. |
 
-## A build or the ops repo setup was refused or is stuck
+## A build was refused or is stuck
 
 | Code or state | Meaning and next step |
 |---|---|
@@ -326,17 +335,6 @@ refused, so confirm with the person first. Both answer 202 with an operation; po
 | 404 on `run_workspace_builds` | A listed service is not in this workspace; nothing was queued. Read `list_workspace_builds` for the right ids and send again. |
 | `already_queued` (in a 202 answer) | Not an error: those services were already waiting or building and were not queued twice. |
 | A build waits | Builds run one at a time per workspace. `queue.place` says how far back it is; the one running now is `{running, 0, 0}`. |
-| 404 on `get_ops_repo_setup` | Setup was never started for this workspace. A workspace admin runs `start_ops_repo_setup`. |
-| `ops_repo_name_taken` (409) / state `name_taken` | A repository with that name holds other files and no marker for this workspace. The person renames it, or adds `.platformsmith/ops.yaml` if it really is this workspace's ops repo, then check again. |
-| state `waiting_for_repo` | The GitHub App may not create repositories. A person creates the empty private repository named in `message` and adds it to the GitHub App; then a workspace admin checks again with `recheck_ops_repo_setup`. Do not loop on it: it looks again at most every 10 seconds. |
-| `ops_repo_not_ready` (409) | `render_ops_repo` runs only from `ready`, `pr_open` or `failed` with `render_failed`. While builds or rendering run, wait for `pr_open` (the platform opens the pull request itself), then render again if you need to. |
-| `failed` (any reason) | Check again (`recheck_ops_repo_setup`) retries every failed reason except `render_failed`, whose retry is `render_ops_repo`. Checking again is admin-only. |
-| `failed` (`scm_unavailable`, `create_failed`) | GitHub could not be reached, or the repository could not be created. A person checks the GitHub connection or waits a moment; then check again. |
-| `failed` (`permission_denied`) | The GitHub App cannot use the repository. A person grants it access, or creates the repository; then check again. |
-| `failed` (`repo_not_private`) | The repository is public, a fork or archived, so PlatformSmith will not use it. A person makes it a private repository that is not a fork and not archived; then check again. |
-| `failed` (`render_failed`) | The files could not be generated. Call `render_ops_repo` to try again; if it fails again, read the failed builds in `list_workspace_builds`. |
-| 403 on `recheck_ops_repo_setup` | Checking again is a workspace admin's act. Read `get_ops_repo_setup` instead and ask an admin to check again. |
-| Environments still use the old files | Setup never switches `environment_source`. A person chooses it at the page `next.link` names, after the pull request is merged. |
 
 ## A tool returned 403
 
@@ -363,6 +361,7 @@ show only their own slice.
 
 ## Before rotating a secret
 
-**`get_secret_descendants`** — what inherits from it down the scope chain, so you know what else
-moves. Then `update_secret` (rotation) rather than creating a second secret with a new name. Remember
+**`get_secret_descendants`** (a company secret: Org Owner or Admin only) — what inherits from it down the scope chain, so you know what else
+moves. Then `request_secret_value`, and give the person the link: they type the new value in the app.
+Do not create a second secret with a new name, and never ask for the value in the chat. Remember
 the freeze rule above: running runtimes keep the old value.

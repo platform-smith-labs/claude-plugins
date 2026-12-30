@@ -46,14 +46,14 @@ So the pattern is always:
 
 `create_automation` therefore always creates switched off — `"enabled": true` is refused, and
 an omitted flag is sent as `false`. `enable_automation`, `resume_automation`,
-`run_automation_now`, `update_automation` and `delete_automation` are marked destructive for
-this reason. `disable_automation` is the safe way to stop one: nothing
+`run_automation_now` and `update_automation` change what runs unattended: ask the person before
+each one. `delete_automation` cannot be undone and is marked destructive. `disable_automation` is the safe way to stop one: nothing
 new starts, runs already in flight continue, and its history is kept.
 
-**Credentials warn, they never refuse.** If the service principal has no shared coding-agent
-credential, the automation is still saved and the response says so. Tell the person: every run
+**Credentials warn, they never refuse.** If the workspace has no coding-agent credential
+an automated run can use, the automation is still saved and the response says so. Tell the person: every run
 that acts as the service principal will fail, and the delivery log will show `failed` /
-`no_credential`, until a shared credential exists for the workspace.
+`no_credential`, until the workspace has a credential it can use.
 
 ## Require approval: hold each run until someone says yes
 
@@ -68,7 +68,7 @@ it unattended:
   ("Approve run of …?") naming the event, who caused it and when the hold expires — never the pull
   request's text or the prompt.
 - **Approve** starts it, acting as the identity decided when it was held (the person who caused it,
-  or the service principal) — never as the approver, who is recorded as `approved_by`.
+  or the service principal) — never as the person who approved, who is recorded as `approved_by`.
   **Decline** drops it (`declined`). Nobody answering before `timeout` **expires** it (`expired`);
   an expired run never starts.
 - Answer it with `approve_automation_run` / `decline_automation_run`, or with
@@ -77,12 +77,13 @@ it unattended:
   `409 already_settled`. `409 not_held` means the run is no longer waiting; `403` means the caller
   cannot answer this workspace's notifications.
 - **Anyone who can answer the workspace's notifications may approve — including whoever (or
-  whichever agent) raised the event.** There is no separate approver list. `can_approve` on the run
+  whichever agent) raised the event.** There is no separate list of who may approve. `can_approve` on the run
   says whether you can. Still ask the person before approving: an approved run starts unattended.
 - `timeout` is a duration from `1h` to `168h` (7 days); `null` switches approval off. Caps, the
   minimum interval and concurrency are checked again at approval, so an approved run can still be
   dropped (`cap_reached`, `min_interval`, `concurrency_skip`). Record-only automations never hold.
-- `run_automation_now` on such an automation answers `held: true` with the held run's `run_uuid`.
+- `run_automation_now` on such an automation answers `held: true` with the held run's `run_uuid`. Pass it as
+  `automation_run_uuid` to `approve_automation_run` or `decline_automation_run`.
 
 ## Who a run acts as
 
@@ -95,11 +96,19 @@ who they are:
   repository automation that starts a session.
 
 …provided that person's provider account (GitHub, Bitbucket, Jira, Linear or Slack user) is
-**linked** to a PlatformSmith user who is allowed to start the target in this workspace.
-Otherwise the run acts as the **workspace's service principal**, and the run records why.
+**linked** to a PlatformSmith user.
+
+A linked person who is not allowed to start the target in this workspace, or whose permission
+cannot be checked, **starts nothing**: the delivery log says `dropped` with `person_not_member`
+or `person_unchecked` (trigger it again to retry). This applies to every trigger. A pull request
+trigger defined on a workflow or playbook checks the linked author the same way, and the run still
+acts as the service principal. A held run is checked again when it is released; if the person is
+no longer allowed it ends `cancelled` with `person_not_member`.
+
+An **unlinked** person's run acts as the **workspace's service principal**, and the run records why.
 
 Everything with no person behind it — schedules, webhooks, Slack alerts, pushes, and
-`run_automation_now` — always acts as the service principal. (Whoever pressed Run now is
+`run_automation_now` — always acts as the service principal, which can do what a Member can. (Whoever pressed Run now is
 recorded, but the run does not act as them.)
 
 `get_automation` shows this as a read-only **`identity`** object, which the platform derives:
@@ -107,7 +116,7 @@ recorded, but the run does not act as them.)
 | `identity` field | Meaning |
 |---|---|
 | `acts_as: service_principal` | every run acts as the workspace's service principal |
-| `acts_as: invoker_when_linked` | a run acts as the person who caused it, when linked and allowed |
+| `acts_as: invoker_when_linked` | a run acts as the person who caused it, when linked; refused or unchecked, nothing starts |
 | `invoker` | which person that is: `pr_author`, `commenter` or `mentioner` |
 | `skip_unlinked_authors` | `true`: a pull-request event from an unlinked author is **dropped** instead of running as the service principal |
 
@@ -115,12 +124,15 @@ Do not send `identity` back in an update — it is not configuration. To change 
 change the source or target; to stop unlinked authors' pull requests running at all, set
 `policies.skip_unlinked_authors: true` (repository sources).
 
-Slack @mentions and `/smith` are stricter: they **never** fall back to the service principal.
-If the sender cannot act as themselves, nothing starts and the delivery log says why.
+Slack @mentions and `/smith` are stricter: an **unlinked** sender never falls back to the service
+principal either. Nothing starts and the delivery log says why.
 
-Automated runs, including those acting as a person, always use the workspace's shared
-coding-agent credential (the default when there are several). A person's personal credential is
-used only for sessions that person launches themselves.
+A workflow or playbook definition that belongs to another workspace is not a valid target: saving
+such an automation is a 422, and an existing one no longer starts (`target_gone`).
+
+Automated runs use the workspace's coding-agent credential (the default when there are several),
+the same one a person's own session there gets. Every connection belongs to the organization. The
+one difference: a Grok subscription needs a person present, so an automated run skips it.
 
 ## Commands: `<prefix> <verb> [args]`
 
@@ -335,7 +347,8 @@ GitHub field, is gone and refused: use `report_back.checks`.)
    `overlap` decides what a fire does while the previous run is still live (`skip` by default,
    `queue` one, or `allow`). `catch_up` decides what happens after a missed fire (`once` fires one
    catch-up run, `skip` fires none).
-3. `run_automation_now` fires it once immediately to try it. It answers `{run_uuid}` (plus
+3. `run_automation_now` fires it once immediately to try it. It answers `{run_uuid}`, which is
+   the `automation_run_uuid` of `get_automation_run` (plus
    `work_item_uuid` when it links one) — or, for a record-only automation, `{recorded: true,
    work_item_uuid}` with no run, because nothing runs. A record-only **webhook** automation cannot
    be run now (422): there is no event to key its work item on. Run now ignores the overlap policy
@@ -349,11 +362,14 @@ and notifies its owner; `get_automation` shows the pause. Find the cause first, 
 ## Webhooks and their secrets
 
 A `webhook` automation verifies each delivery with a signing secret (`github`, `stripe`,
-`standard_webhooks`, `hmac` or the weaker `token` verifier). You can create one here only when
-the person already holds the secret and pastes it (`"secret_mode": "paste"`). A **generated**
-secret is shown exactly once, and this server never returns a secret value — so creating a
-webhook with a generated secret, and rotating a secret, are done on the **Automations page in
-the PlatformSmith app**. Ask the person to do it there. No tool ever returns a stored secret.
+`standard_webhooks`, `hmac` or the weaker `token` verifier). No tool takes or returns that secret, so
+a webhook automation is **created on the Automations page in the PlatformSmith app**, and its secret
+is set and rotated there. Ask the person to do it, and never to paste the secret into the chat.
+
+You can read, switch, run and delete a webhook automation here. You can edit one with
+`update_automation` when its secret was pasted: send `"secret_mode": "paste"` and no secret, which
+keeps the stored one. An absent mode is refused, because the platform would make a new secret and
+the sender's signatures would stop matching. One whose secret was generated is edited in the app.
 
 ## "Why didn't it fire?" — read the delivery log
 
@@ -380,7 +396,7 @@ Events this automation does not listen for (`no_event_match`) are **hidden by de
 | `dropped` / `filtered` | a filter excluded it (base branch, labels, paths, authors, draft), or the comment was not this automation's command | compare the event with `source.filters` and `command_verb` |
 | `dropped` / `unknown_command` | the comment used the prefix with a verb no automation here answers | check the verb, and the prefix with `get_workspace_command_prefix` |
 | `dropped` / `author_not_linked` | `skip_unlinked_authors` is on and the pull request's author has no linked PlatformSmith user | the author links their account in the app — or turn the policy off |
-| `dropped` / `person_not_linked`, `person_not_member`, `person_unchecked` | a Slack @mention or `/smith` whose sender could not act as themselves (see the run table below) | the person links their account, or is given access to the target |
+| `dropped` / `person_not_linked`, `person_not_member`, `person_unchecked` | the person could not act as themselves: an unlinked Slack sender, or a linked person who is refused or could not be checked | the person links their account or is given access; trigger again after `person_unchecked` |
 | `dropped` / `loop_guard` | the platform's own App caused the event | expected — this is what stops loops |
 | `dropped` / `fork_policy` | a pull request from a fork | change the fork policy only if the person wants forks reviewed |
 | `dropped` / `cap_reached`, `min_interval` | a rate cap or minimum interval | expected under load; adjust the policy if not |
@@ -389,7 +405,7 @@ Events this automation does not listen for (`no_event_match`) are **hidden by de
 | `dropped` / `cel_filter` | a webhook filter expression said no | check the filter |
 | `suppressed` / `deduplicated` | a repeat of a Slack alert already handled | expected |
 | `failed` / `no_credential` | no usable coding-agent credential for whoever the run acts as | ask an admin to add a shared one |
-| `failed` / `target_gone` | the target was deleted | point the automation at a live target |
+| `failed` / `target_gone` | something the automation uses, such as its workflow, playbook, project or agent, no longer exists or isn't available in this workspace | point the automation at a live target |
 | `failed` / `principal_unavailable` | the workspace's service principal could not be resolved | ask an admin to check the workspace |
 | `failed` / `work_item_failed` | a record-only delivery could not link its work item | check `work_item` (type name, key) |
 | `failed` / `dispatch_failed` | the target could not be started | read the run and the target's own status |
@@ -408,7 +424,7 @@ address is rejected before it is logged.
 `declined`, `expired`), its `event_name`, its `target_ref` — open it with `get_session`,
 `get_workflow_execution` or `get_playbook_run` — and its `work_item` (open it with
 `get_work_item`). `superseded` means a newer push to the same pull request replaced it.
-`get_automation_run` reads one run by `run_uuid`.
+`get_automation_run` reads one run: pass the row's `run_uuid` as `automation_run_uuid`.
 
 A held run also carries `hold_expires_at`, `approval_notification_uuid`, `requested_by` (the person
 who caused it, or `null`) and `can_approve`; once settled, `approved_by` and `decided_at`.
@@ -420,12 +436,10 @@ who caused it, or `null`) and `can_approve`; once settled, `approved_by` and `de
 `report_back.pr_comment` is on.
 
 Each run also says **who it ran as**: `identity` (`person` or `service_principal`), `acted_as`
-(the user it acted as), and — when a person asked but the run fell back to the service
-principal — an `identity_note`:
+(the user it acted as), and — when a person asked but the run does not act as them — an
+`identity_note`:
 
 | `identity_note` | Meaning | What to do |
 |---|---|---|
 | `person_not_linked` | the person's provider account is not linked to a PlatformSmith user | they link it in the app (`list_integration_account_people` shows who is linked) |
-| `person_not_member` | linked, but not allowed to start this target in this workspace | an admin gives them access, if they should have it |
-| `person_unchecked` | the platform could not check their permission at that moment, so the run acted as the service principal | usually transient; check the next run |
 | `person_target_unsupported` | this target does not act as a person for that kind of event | expected |

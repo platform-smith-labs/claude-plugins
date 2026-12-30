@@ -4,7 +4,7 @@
      Regenerate: go test ./internal/tools/ -run TestWriteSkillInventory -v (with PS_WRITE_SKILL=1)
      TestGeneratedSkillInventoryIsCurrent fails the build if this file drifts. -->
 
-375 tools. **Effect** says whether a call is a read, a write, or destructive — it mirrors the MCP annotation the server sends, so a harness that auto-approves reads is using the same signal.
+394 tools. **Effect** mirrors the MCP annotation the server sends: a read, a write, or destructive, which means that it can change, overwrite, stop or remove something that exists. A write only adds or starts something, but it can still have large effects (it can start an agent), so ask the person first unless they already asked for it.
 
 ⚠️ This inventory is a SNAPSHOT of one build, and it lists every tool ps-mcp CAN serve — not necessarily what the server you are connected to DOES serve. A deployment can hide whole feature areas (work items, workflows, artifacts) behind its feature curtain, and those tools are then absent from `tools/list` and refused if called. That is configuration, not an outage, and not a version mismatch: do not retry and do not report it as a bug. The live `tools/list` always outranks this file, and `get_workflow_task_catalog` outranks any workflow node list written down anywhere. If they disagree, believe the server.
 
@@ -15,12 +15,13 @@
 | `get_integration_account` | read | `account_uuid` | Get one integration account — a GitHub installation, Bitbucket workspace, Slack workspace, Jira or Linear site under an integration connection (read-only, never a credential). |
 | `list_integration_account_people` | read | `account_uuid` | List who is linked on an integration account — each provider identity (external_user_ref) and the PlatformSmith user it maps to, with link status (read-only). |
 | `list_integration_account_repos` | read | `account_uuid` | List the repositories a GitHub/Bitbucket integration account can see (read-only). |
+| `update_workspace_connector_account` | **destructive** | `account_uuid`, `workspace_uuid` | Workspace admin only (403 otherwise; a missing or foreign object is 404). |
 
 ## admin-release
 
 | Tool | Effect | Required args | Purpose |
 |---|---|---|---|
-| `admin_release_environment` | **destructive** | `reservation_uuid`, `workspace_uuid` | ADMIN ACTION (workspace admin), DESTRUCTIVE: end someone else's reservation of an environment. |
+| `admin_release_environment` | **destructive** | `reservation_uuid`, `workspace_uuid` | ADMIN ACTION (workspace admin), DESTRUCTIVE: end someone else's reservation of an environment; the release then runs as usual (a kept environment is reset, one created for the holder is destroyed). |
 
 ## admin-take-over
 
@@ -33,7 +34,7 @@
 | Tool | Effect | Required args | Purpose |
 |---|---|---|---|
 | `apply_agent_definition_to_copies` | **destructive** | `agent_definition_uuid` | On a PARENT: apply its newest PUBLISHED version to every direct copy that is behind and UNEDITED. |
-| `apply_agent_definition_update` | write | `agent_definition_uuid` | Apply the parent's update to this COPY. |
+| `apply_agent_definition_update` | **destructive** | `agent_definition_uuid` | Apply the parent's update to this COPY. |
 | `compare_agent_definition_versions` | read | `agent_definition_uuid`, `base`, `head` | Compare two versions of one agent definition, item by item. |
 | `copy_agent_definition` | write | `agent_definition_uuid` | Make a copy of an agent definition in a workspace or project. |
 | `create_agent_definition` | write | `project_uuid` | Create an agent definition in a project. |
@@ -56,11 +57,11 @@
 | `list_scoped_agent_definitions` | read | `scope` | List agent definitions at the given scope (scope=project\|workspace\|company). |
 | `publish_agent_definition` | write | `agent_definition_uuid` | Publish a agent definition's CURRENT version: mark it as released to its copies. |
 | `reset_agent_definition` | **destructive** | `agent_definition_uuid` | Reset an agent definition to default. |
-| `restore_agent_definition_version` | write | `agent_definition_uuid`, `version` | Restore an earlier version of a agent definition: its content becomes the current content as a NEW version (change=restored). |
-| `set_agent_definition_copies_read_only` | write | `agent_definition_uuid` | On a PARENT: set whether its copies are read-only. |
-| `update_agent_definition` | write | `agent_definition_uuid` | Replace an agent definition (full PUT update, not a partial patch). |
-| `update_agent_definition_file` | write | `agent_definition_uuid`, `file_uuid`, `project_uuid` | Replace an agent-definition file (full PUT). |
-| `update_scoped_agent_definition_file` | write | `agent_definition_uuid`, `file_uuid` | Update one file of an agent definition AT ANY SCOPE. |
+| `restore_agent_definition_version` | **destructive** | `agent_definition_uuid`, `version` | Restore an earlier version of a agent definition: its content becomes the current content as a NEW version (change=restored). |
+| `set_agent_definition_copies_read_only` | **destructive** | `agent_definition_uuid` | On a PARENT: set whether its copies are read-only. |
+| `update_agent_definition` | **destructive** | `agent_definition_uuid` | Replace an agent definition (full PUT update, not a partial patch). |
+| `update_agent_definition_file` | **destructive** | `agent_definition_uuid`, `file_uuid`, `project_uuid` | Replace an agent-definition file (full PUT). |
+| `update_scoped_agent_definition_file` | **destructive** | `agent_definition_uuid`, `file_uuid` | Update one file of an agent definition AT ANY SCOPE. |
 
 ## agent-profiles
 
@@ -82,7 +83,7 @@
 
 | Tool | Effect | Required args | Purpose |
 |---|---|---|---|
-| `apply_agent_definition_unedited_updates` | write | `agent_definition_uuid` | Apply every pending update that touches nothing the person edited — the agent's own base and its components — as ONE new version. |
+| `apply_agent_definition_unedited_updates` | **destructive** | `agent_definition_uuid` | Apply every pending update that touches nothing the person edited — the agent's own base and its components — as ONE new version. |
 
 ## artifact-versions
 
@@ -126,21 +127,21 @@
 
 | Tool | Effect | Required args | Purpose |
 |---|---|---|---|
-| `approve_automation_run` | **destructive** | `automation_uuid`, `run_uuid`, `workspace_uuid` | APPROVE a HELD automation run (status held — the automation has policies.require_approval). |
+| `approve_automation_run` | write | `automation_run_uuid`, `automation_uuid`, `workspace_uuid` | APPROVE a HELD automation run (status held — the automation has policies.require_approval). |
 | `create_automation` | write | `workspace_uuid` | Create an automation: a SOURCE bound to a TARGET in this workspace. |
-| `decline_automation_run` | **destructive** | `automation_uuid`, `run_uuid`, `workspace_uuid` | DECLINE a HELD automation run: it never starts (status declined; the delivery log records dropped/approval_declined). |
+| `decline_automation_run` | **destructive** | `automation_run_uuid`, `automation_uuid`, `workspace_uuid` | DECLINE a HELD automation run: it never starts (status declined; the delivery log records dropped/approval_declined). |
 | `delete_automation` | **destructive** | `automation_uuid`, `workspace_uuid` | Delete an automation permanently, together with its run history; a Bitbucket automation's repository hook and a tracker automation's provider webhook are removed too. |
-| `disable_automation` | write | `automation_uuid`, `workspace_uuid` | Switch an automation OFF. |
+| `disable_automation` | **destructive** | `automation_uuid`, `workspace_uuid` | Switch an automation OFF. |
 | `enable_automation` | **destructive** | `automation_uuid`, `workspace_uuid` | Switch an automation ON. |
 | `get_automation` | read | `automation_uuid`, `workspace_uuid` | Get ONE automation by its uuid (from list_automations): name, enabled, origin, source (kind plus its config — events, filters and command_verb for a repository source, which also gets `source.repository` {full_name, provider_repo_id} f… |
-| `get_automation_run` | read | `automation_uuid`, `run_uuid`, `workspace_uuid` | Get ONE automation run by its run_uuid (from list_automation_runs, a run_automation_now response, or a notification's link) — the same object list_automation_runs returns: status (live \| succeeded \| failed \| cancelled \| superseded \| un… |
+| `get_automation_run` | read | `automation_run_uuid`, `automation_uuid`, `workspace_uuid` | Get ONE automation run. |
 | `list_automation_deliveries` | read | `automation_uuid`, `workspace_uuid` | The automation's delivery log, newest first (latest 50) — the answer to "why didn't it fire?" and "why did it fire twice?". |
 | `list_automation_runs` | read | `automation_uuid`, `workspace_uuid` | The runs an automation started or is holding, newest first, as {runs:[…]}: each with its run_uuid and status (live \| succeeded \| failed \| cancelled \| superseded \| unknown \| held \| declined \| expired), event_name, target_type and target… |
 | `list_automation_suggestions` | read | `workspace_uuid` | Suggested automations for this workspace, as {suggestions:[{suggestion_key, project_uuid, project_name, repository, suggested}], dismissed_count} — projects whose linked repository has no automation yet, each with a suggested configura… |
 | `list_automations` | read | `workspace_uuid` | List a workspace's automations — each a binding from a SOURCE to a TARGET — as {automations:[…]}. |
 | `preview_cron` | read | `cron` | Preview a schedule — the next fire times the platform's own scheduler would use for a 5-field cron expression such as `0 9 * * 1-5` in an IANA `timezone` such as Europe/London, with daylight-saving changes applied — as {next:[RFC3339… |
 | `resume_automation` | **destructive** | `automation_uuid`, `workspace_uuid` | Clear an automation's AUTO-PAUSE. |
-| `run_automation_now` | **destructive** | `automation_uuid`, `workspace_uuid` | Fire an automation once, now, as if its schedule had come due. |
+| `run_automation_now` | write | `automation_uuid`, `workspace_uuid` | Fire an automation once, now, as if its schedule had come due. |
 | `update_automation` | **destructive** | `automation_uuid`, `workspace_uuid` | Replace an automation's configuration (name, source config, target, input_defaults, prompt_template, work_item, policies, report_back). |
 
 ## available
@@ -174,6 +175,12 @@
 |---|---|---|---|
 | `list_project_branches` | read | `project_uuid` | List the remote branches of the repository this project is linked to. |
 
+## build-readiness
+
+| Tool | Effect | Required args | Purpose |
+|---|---|---|---|
+| `get_build_readiness` | read | `workspace_uuid` | Whether builds in a workspace can find a container registry and a builder; read it before run_workspace_builds. |
+
 ## builds
 
 | Tool | Effect | Required args | Purpose |
@@ -195,7 +202,7 @@
 | `cancel_dockerfile_generation` | **destructive** | `generation_uuid`, `project_uuid` | Cancel a RUNNING Dockerfile generation: it stops, its verdict becomes `cancelled` naming the stage it was in, and the updated generation is returned. |
 | `cancel_playbook_run` | **destructive** | `playbook_run_uuid` | Cancel a playbook run. |
 | `cancel_session_turn` | **destructive** | `name`, `turn_id` | Cancel ONE in-flight turn of a session, leaving the session alive and able to take the next prompt. |
-| `cancel_workspace_builds` | write | `workspace_uuid` | ADMIN ACTION (workspace admin): stop the workspace's builds: every service still waiting is removed from the queue and the build running now is cancelled. |
+| `cancel_workspace_builds` | **destructive** | `workspace_uuid` | ADMIN ACTION (workspace admin): stop the workspace's builds: every service still waiting is removed from the queue and the build running now is cancelled. |
 
 ## catalog
 
@@ -203,19 +210,26 @@
 |---|---|---|---|
 | `list_runner_environments` | read | `workspace_uuid` | List every live environment of a workspace, builders included — the catalog to pick from before reserve_environment. |
 
+## channels
+
+| Tool | Effect | Required args | Purpose |
+|---|---|---|---|
+| `list_slack_channels` | read | `workspace_uuid` | The Slack channels the bot can see, to pick the conversation of a Slack automation. |
+
 ## command-prefix
 
 | Tool | Effect | Required args | Purpose |
 |---|---|---|---|
 | `get_company_command_prefix` | read | — | Read the organisation's COMMAND PREFIX, as {prefix, effective}: the first word people type to give an automation a command in a pull-request, issue or ticket comment — `<prefix> <verb> [args]`, such as `/ps review security` (the defaul… |
 | `get_workspace_command_prefix` | read | `workspace_uuid` | Read a workspace's COMMAND PREFIX, as {prefix, effective}: `effective` is what people type in this workspace to give an automation a command (`<prefix> <verb> [args]` in a pull-request, issue or ticket comment — the verb is an automati… |
+| `set_workspace_command_prefix` | **destructive** | `workspace_uuid` | Workspace admin only (403 otherwise; a missing or foreign object is 404). |
 
 ## components
 
 | Tool | Effect | Required args | Purpose |
 |---|---|---|---|
-| `apply_agent_definition_component_update` | write | `agent_definition_uuid`, `component_uuid` | Update one attached component to a newer Library version, as ONE new version of the agent. |
-| `attach_agent_definition_component` | write | `agent_definition_uuid` | Attach a Library component to an agent definition as ONE new version of the agent. |
+| `apply_agent_definition_component_update` | **destructive** | `agent_definition_uuid`, `component_uuid` | Update one attached component to a newer Library version, as ONE new version of the agent. |
+| `attach_agent_definition_component` | **destructive** | `agent_definition_uuid` | Attach a Library component to an agent definition as ONE new version of the agent. |
 | `compare_agent_definition_component_update` | read | `agent_definition_uuid`, `component_uuid` | Show one item of a component update side by side. |
 | `detach_agent_definition_component` | **destructive** | `agent_definition_uuid`, `component_uuid` | Stop tracking a component: it stops getting update checks for good (there is no re-attach) but EVERYTHING stays — its files, entries and secret refs. |
 | `get_agent_definition_component_update` | read | `agent_definition_uuid`, `component_uuid` | What would change if this component were updated to the newest Library version. |
@@ -234,31 +248,37 @@
 | Tool | Effect | Required args | Purpose |
 |---|---|---|---|
 | `clear_environment_connector_override` | **destructive** | `connector`, `environment_uuid` | ADMIN ACTION: remove an environment's account override for a connector; sessions there fall back to the workspace's default account, or the only account assigned to it. |
-| `disable_connector` | write | `connector` | ADMIN ACTION (organisation admins; others get 403): switch a connector off for this organisation. |
-| `discover_connector_tools` | write | `connector` | ADMIN ACTION (organisation admins): read a connector's tools from its server — a CUSTOM connector, or a catalog connector that discovers its tools (an aggregator such as Composio; a curated catalog connector answers 409 not_discoverabl… |
-| `enable_connector` | write | `connector` | ADMIN ACTION (organisation admins; others get 403): enable a catalog connector for this organisation by creating its organisation copy. |
+| `disable_connector` | **destructive** | `connector` | ADMIN ACTION (organisation admins; others get 403): switch a connector off for this organisation. |
+| `discover_connector_tools` | **destructive** | `connector` | ADMIN ACTION (organisation admins): read a connector's tools from its server — a CUSTOM connector, or a catalog connector that discovers its tools (an aggregator such as Composio; a curated catalog connector answers 409 not_discoverabl… |
+| `enable_connector` | **destructive** | `connector` | ADMIN ACTION (organisation admins; others get 403): enable a catalog connector for this organisation by creating its organisation copy. |
 | `get_connector_tool` | read | `connector`, `tool` | One tool's current descriptor (tool = its exposed_as name): everything list_connector_tools shows plus the full content, binds_external_ref_provider, result cap, timeout_secs, upstream_tool, upstream_schema_hash, origin (catalog \| custom… |
 | `list_connector_accounts` | read | `connector` | List one connector's connected accounts (connector = its code, e.g. |
 | `list_connector_tools` | read | `connector` | List one connector's tools (connector = its code; `platform` for the platform's own agent tools), as {tools:[…]}: exposed_as (the name an agent calls), description, effect (read \| write \| destructive; catalog_effect is the catalog's ow… |
 | `list_connectors` | read | — | List the connectors this organisation can use, as {connectors:[…]}: every catalog entry (code, name, summary, category, preview, verified_on, catalog_version) with this organisation's copy of it — enabled, update_available (a newer c… |
-| `list_custom_connectors` | read | — | List the organisation's CUSTOM connectors, as {connectors:[…]}: a custom connector is any MCP server an org admin added by its address in the PlatformSmith UI (an internal tool server, a self-hosted gateway) — code, name, summary, se… |
+| `list_custom_connectors` | read | — | List the organisation's CUSTOM connectors (Org Owner or Admin only). |
 | `review_connector_tool` | **destructive** | `connector`, `tool` | ADMIN ACTION (organisation admins): review one connector tool (tool = its exposed_as name) — the organisation-wide on/off switch and its effect class. |
-| `set_environment_connector_override` | write | `connector`, `environment_uuid` | ADMIN ACTION (workspace admins of the environment's workspace, or organisation admins): make every session in this environment act through this account for the connector, ahead of the workspace's default — e.g. |
-| `update_connector_tool` | write | `connector`, `tool` | ADMIN ACTION (organisation admins): the DESCRIPTOR EDITOR's save — body {base_version, description?, effect?, params?, binds_external_ref_provider?, result?, timeout_secs?}. |
+| `set_environment_connector_override` | **destructive** | `connector`, `environment_uuid` | ADMIN ACTION (workspace admins of the environment's workspace, or organisation admins): make every session in this environment act through this account for the connector, ahead of the workspace's default — e.g. |
+| `update_connector_tool` | **destructive** | `connector`, `tool` | ADMIN ACTION (organisation admins): the DESCRIPTOR EDITOR's save — body {base_version, description?, effect?, params?, binds_external_ref_provider?, result?, timeout_secs?}. |
+
+## containers
+
+| Tool | Effect | Required args | Purpose |
+|---|---|---|---|
+| `list_tracker_containers` | read | `provider` | What a connected tracker can bind, to pick the conversation_ref of a tracker automation. |
 
 ## controller
 
 | Tool | Effect | Required args | Purpose |
 |---|---|---|---|
-| `restart_controller` | write | `environment_uuid`, `workspace_uuid` | ADMIN ACTION (workspace admin): restart the environment's controller (recycle its pod) when it is down, stuck or stale. |
+| `restart_controller` | **destructive** | `environment_uuid`, `workspace_uuid` | ADMIN ACTION (workspace admin): restart the environment's controller (recycle its pod) when it is down, stuck or stale. |
 
 ## controllers
 
 | Tool | Effect | Required args | Purpose |
 |---|---|---|---|
-| `get_controller` | read | `name` | Get one controller by name — check it is connected before blaming a launch failure on the runtime. |
+| `get_controller` | read | `name` | Get one controller by name, Org Owner or Admin only — check it is connected before blaming a launch failure on the runtime. |
 | `get_workspace_controllers_summary` | read | `workspace_uuid` | Summary of controller health for a workspace. |
-| `list_controllers` | read | — | List the controllers (container hosts) registered for the caller's company. |
+| `list_controllers` | read | — | List the controllers (container hosts) registered for the caller's company, Org Owner or Admin only. |
 
 ## conversations
 
@@ -286,19 +306,20 @@
 
 | Tool | Effect | Required args | Purpose |
 |---|---|---|---|
-| `set_sandbox_profile_default` | write | `sandbox_profile_uuid` | Mark or unmark a sandbox profile as its scope's default. |
+| `set_sandbox_profile_default` | **destructive** | `sandbox_profile_uuid` | Mark or unmark a sandbox profile as its scope's default. |
 
 ## default-runner
 
 | Tool | Effect | Required args | Purpose |
 |---|---|---|---|
-| `set_workspace_default_runner` | write | `workspace_uuid` | ADMIN ACTION (workspace admin): choose which of the workspace's runners is its default (read the current one as is_default in list_workspace_runners). |
+| `set_workspace_default_runner` | **destructive** | `workspace_uuid` | ADMIN ACTION (workspace admin): choose which of the workspace's runners is its default (read the current one as is_default in list_workspace_runners). |
 
 ## deploys
 
 | Tool | Effect | Required args | Purpose |
 |---|---|---|---|
-| `deploy_to_environment` | write | `environment_uuid`, `workspace_uuid` | ADMIN ACTION (workspace admin): deploy into the environment — the same deploy an agent makes with its environment deploy tool, for example to a long-lived deployment environment. |
+| `deploy_to_environment` | **destructive** | `environment_uuid`, `workspace_uuid` | Deploy into a deployment environment you hold as a person (reserve_environment first). |
+| `get_environment_deploy` | read | `environment_uuid`, `operation_id`, `workspace_uuid` | Read how a deploy started with deploy_to_environment is going (operation_id from its answer). |
 
 ## dockerfile-generations
 
@@ -317,7 +338,7 @@
 
 | Tool | Effect | Required args | Purpose |
 |---|---|---|---|
-| `drain_runner` | write | `runner_uuid` | ADMIN ACTION (company admin): drain a runner before upgrading or uninstalling it. |
+| `drain_runner` | **destructive** | `runner_uuid` | ADMIN ACTION (company admin): drain a runner before upgrading or uninstalling it. |
 
 ## duplicate
 
@@ -340,11 +361,23 @@
 | `remove_network_policy_entry` | **destructive** | `entry_uuid`, `policy_uuid` | ADMIN ACTION (company admin), DESTRUCTIVE: remove one host (entry_uuid from get_network_policy) from a network policy; environments using it can no longer reach it. |
 | `remove_workspace_network_policy_entry` | **destructive** | `entry_uuid`, `policy_uuid`, `workspace_uuid` | ADMIN ACTION (workspace admin of this workspace, or company admin), DESTRUCTIVE: remove one addition (entry_uuid from the additions of get_workspace_network_policy) from one of this workspace's own policies; environments using it can no… |
 
+## environment-holders
+
+| Tool | Effect | Required args | Purpose |
+|---|---|---|---|
+| `list_environment_holders` | read | `workspace_uuid` | ADMIN READ (workspace admin): who holds and who waits for the workspace's deployment environments. |
+
+## environment-leftovers
+
+| Tool | Effect | Required args | Purpose |
+|---|---|---|---|
+| `list_environment_leftovers` | read | `workspace_uuid` | ADMIN READ (workspace admin): what destroyed on-demand environments may have left behind in the last 30 days. |
+
 ## environment-operations
 
 | Tool | Effect | Required args | Purpose |
 |---|---|---|---|
-| `get_environment_operation` | read | `operation_uuid`, `workspace_uuid` | ADMIN READ (workspace admin): read one environment administration operation — the progress of a create, recreate, repair, restart, reinstall, reset, remove, deploy or credential change. |
+| `get_environment_operation` | read | `operation_uuid`, `workspace_uuid` | ADMIN READ (workspace admin): read one environment administration operation — the progress of a create, recreate, repair, restart, reinstall, reset, remove or credential change. |
 
 ## environment-reservations
 
@@ -356,7 +389,7 @@
 
 | Tool | Effect | Required args | Purpose |
 |---|---|---|---|
-| `set_workspace_environment_source` | write | `workspace_uuid` | ADMIN ACTION (company admin): choose where this workspace's agents get their deployment environments. |
+| `set_workspace_environment_source` | **destructive** | `workspace_uuid` | ADMIN ACTION (organization admin): choose where this workspace's agents get their deployment environments. |
 
 ## environments
 
@@ -377,19 +410,33 @@
 
 | Tool | Effect | Required args | Purpose |
 |---|---|---|---|
-| `extend_environment_reservation` | write | `reservation_uuid`, `workspace_uuid` | Extend an environment hold you have as a person by 8 hours (reservation_uuid is the reservation_id from reserve_environment). |
+| `extend_environment_reservation` | **destructive** | `reservation_uuid`, `workspace_uuid` | Extend an environment hold you have as a person by 8 hours (reservation_uuid is the reservation_id from reserve_environment). |
+
+## factory-setup
+
+| Tool | Effect | Required args | Purpose |
+|---|---|---|---|
+| `get_factory_setup` | read | `workspace_uuid` | The workspace's setup guide: which steps are done. |
 
 ## fork
 
 | Tool | Effect | Required args | Purpose |
 |---|---|---|---|
-| `fork_workflow_definition` | write | `workflow_definition_uuid` | Turn a use-as-is workflow COPY into a fork, so its graph can be edited. |
+| `fork_workflow_definition` | **destructive** | `workflow_definition_uuid` | Turn a use-as-is workflow COPY into a fork, so its graph can be edited. |
+
+## git-checkpoint
+
+| Tool | Effect | Required args | Purpose |
+|---|---|---|---|
+| `set_workspace_git_checkpoint` | **destructive** | `workspace_uuid` | Workspace admin only (403 otherwise; a missing or foreign object is 404). |
 
 ## git-link
 
 | Tool | Effect | Required args | Purpose |
 |---|---|---|---|
 | `get_project_git_link` | read | `project_uuid` | Get a project's git link — which repo and branch it is bound to, and which integration account authorizes it (integration_account_uuid, account_login, provider_code), or none for a public repo (read-only). |
+| `remove_project_git_link` | **destructive** | `project_uuid` | Workspace admin only (403 otherwise; a missing or foreign object is 404). |
+| `set_project_git_link` | **destructive** | `project_uuid` | Workspace admin only (403 otherwise; a missing or foreign object is 404). |
 
 ## grants
 
@@ -423,7 +470,7 @@
 
 | Tool | Effect | Required args | Purpose |
 |---|---|---|---|
-| `retry_environment_reset` | write | `environment_uuid`, `workspace_uuid` | ADMIN ACTION (workspace admin): ask your team's reset hook to clean a pool environment again, for example one whose state is needs_devops after a failed or late reset. |
+| `retry_environment_reset` | **destructive** | `environment_uuid`, `workspace_uuid` | ADMIN ACTION (workspace admin): send your team's environment.reset webhook for a free pool environment again, for example one whose state is needs_devops after a failed or late reset. |
 
 ## import
 
@@ -452,7 +499,7 @@
 
 | Tool | Effect | Required args | Purpose |
 |---|---|---|---|
-| `reissue_runner_install_code` | write | `runner_uuid` | ADMIN ACTION (company admin): issue a new install code for a runner that has not connected yet (a pending runner). |
+| `reissue_runner_install_code` | **destructive** | `runner_uuid` | ADMIN ACTION (company admin): issue a new install code for a runner that has not connected yet (a pending runner). |
 
 ## integrations
 
@@ -471,7 +518,7 @@
 
 | Tool | Effect | Required args | Purpose |
 |---|---|---|---|
-| `launch` | **destructive** | — | Launch a runtime for a project/environment (modern launch path). |
+| `launch` | write | — | Launch a runtime for a project/environment (modern launch path). |
 
 ## launches
 
@@ -485,21 +532,21 @@
 
 | Tool | Effect | Required args | Purpose |
 |---|---|---|---|
-| `mark_environment_clean` | write | `environment_uuid`, `workspace_uuid` | ADMIN ACTION (workspace admin): mark an environment clean after you have checked it yourself: clears its "not reset since" note (data_not_reset) and, on a pool environment, the needs_devops state, so it can be reserved again. |
+| `mark_environment_clean` | **destructive** | `environment_uuid`, `workspace_uuid` | ADMIN ACTION (workspace admin): mark an environment clean after you have checked it yourself. |
 
 ## members
 
 | Tool | Effect | Required args | Purpose |
 |---|---|---|---|
-| `list_workspace_members` | read | `workspace_uuid` | List the members of a workspace — the actors you can assign work to. |
+| `list_workspace_members` | read | `workspace_uuid` | List the members of a workspace (the actors you can assign work to); Workspace Admin or Org Owner or Admin only. |
 
 ## network-entries
 
 | Tool | Effect | Required args | Purpose |
 |---|---|---|---|
-| `add_runner_network_entry` | write | `runner_uuid` | ADMIN ACTION (company admin): allow one internal host on a runner, for every environment on it. |
-| `list_runner_network_entries` | read | `runner_uuid` | ADMIN READ (company admin): the internal hosts allowed on one runner for every environment it runs. |
-| `remove_runner_network_entry` | **destructive** | `entry_uuid`, `runner_uuid` | ADMIN ACTION (company admin), DESTRUCTIVE: remove one internal host (entry_uuid from list_runner_network_entries) from a runner; every environment on that runner can no longer reach it, unless its network policy lists the host. |
+| `add_runner_network_entry` | write | `runner_uuid` | ADMIN ACTION (company admin): allow one internal host or IP range on a runner, for every environment on it. |
+| `list_runner_network_entries` | read | `runner_uuid` | ADMIN READ (company admin): the internal hosts and IP ranges allowed on one runner for every environment it runs. |
+| `remove_runner_network_entry` | **destructive** | `entry_uuid`, `runner_uuid` | ADMIN ACTION (company admin), DESTRUCTIVE: remove one internal host or IP range (entry_uuid from list_runner_network_entries, from either list) from a runner; every environment on that runner can no longer reach it, unless its network po… |
 
 ## network-policies
 
@@ -536,7 +583,7 @@
 | `create_org_component` | write | — | Publish a NEW component for your organization (version 1). |
 | `get_org_component` | read | `org_component_uuid` | One of your organization's components in full: the listing (uuid, code, component_kind, name, title, summary, scope_type, scope_name, workspace_uuid, project_uuid, harnesses, latest_version, publisher {kind, name (null = a former member)… |
 | `get_org_component_version` | read | `org_component_uuid`, `version` | One published version of an organization component: its body (files with content, links, entries, secret_refs (names only), executes, connects, notes) plus version and publisher. |
-| `publish_org_component_version` | write | `org_component_uuid` | Publish the next version of one of your organization's components. |
+| `publish_org_component_version` | **destructive** | `org_component_uuid` | Publish the next version of one of your organization's components. |
 
 ## org-items
 
@@ -553,7 +600,7 @@
 | `delete_outbound_endpoint` | **destructive** | `endpoint_uuid`, `workspace_uuid` | ADMIN ACTION (workspace admin), DESTRUCTIVE: delete an outbound hook endpoint. |
 | `list_outbound_deliveries` | read | `endpoint_uuid`, `workspace_uuid` | List the delivery attempts of one outbound hook endpoint, newest first (the ledger: one row per attempt, including retries). |
 | `list_outbound_endpoints` | read | `workspace_uuid` | List the workspace's outbound hook endpoints: the https addresses of your team's own systems that PlatformSmith calls, signed. |
-| `update_outbound_endpoint` | write | `endpoint_uuid`, `workspace_uuid` | ADMIN ACTION (workspace admin): change an outbound hook endpoint (endpoint_uuid from list_outbound_endpoints). |
+| `update_outbound_endpoint` | **destructive** | `endpoint_uuid`, `workspace_uuid` | ADMIN ACTION (workspace admin): change an outbound hook endpoint (endpoint_uuid from list_outbound_endpoints). |
 
 ## permissions
 
@@ -595,14 +642,14 @@
 | `get_playbook_run` | read | `playbook_run_uuid` | Get one playbook run — its status and verdict. |
 | `get_playbook_run_events` | read | `playbook_run_uuid` | Cursor-poll a playbook run's progress events: phase completions, status changes, artifacts produced (with their paths) and run notes, in ingest order, with the acting project resolved to its name. |
 | `list_workspace_playbook_runs` | read | `workspace_uuid` | List every playbook run in a workspace, newest-first. |
-| `start_playbook_run` | **destructive** | — | Start a playbook run. |
+| `start_playbook_run` | write | — | Start a playbook run. |
 
 ## playbooks
 
 | Tool | Effect | Required args | Purpose |
 |---|---|---|---|
 | `apply_playbook_to_copies` | **destructive** | `playbook_uuid` | On a PARENT: apply its newest PUBLISHED version to every direct copy that is behind and UNEDITED. |
-| `apply_playbook_update` | write | `playbook_uuid` | Apply the parent's update to this COPY. |
+| `apply_playbook_update` | **destructive** | `playbook_uuid` | Apply the parent's update to this COPY. |
 | `compare_playbook_versions` | read | `base`, `head`, `playbook_uuid` | Compare two versions of one playbook, item by item. |
 | `copy_playbook` | write | `playbook_uuid` | Copy an organization-level playbook into a workspace (playbooks have no project scope). |
 | `create_playbook` | write | — | Create a playbook definition. |
@@ -616,15 +663,23 @@
 | `list_playbook_versions` | read | `playbook_uuid` | List a playbook's saved versions, newest first: [{version, change (created \| saved \| restored \| applied \| copied \| imported \| duplicated \| flattened), content_hash, created_at, created_by_user_uuid, published_at, published_by_user_uuid}]. |
 | `list_workspace_playbooks` | read | `workspace_uuid` | List the playbooks available in a workspace: its own plus the organization's (a row with workspace_uuid null is organization-level). |
 | `publish_playbook` | write | `playbook_uuid` | Publish a playbook's CURRENT version: mark it as released to its copies. |
-| `restore_playbook_version` | write | `playbook_uuid`, `version` | Restore an earlier version of a playbook: its content becomes the current content as a NEW version (change=restored). |
-| `set_playbook_copies_read_only` | write | `playbook_uuid` | On a PARENT: set whether its copies are read-only. |
-| `update_playbook` | write | `playbook_uuid` | Update a playbook definition. |
+| `restore_playbook_version` | **destructive** | `playbook_uuid`, `version` | Restore an earlier version of a playbook: its content becomes the current content as a NEW version (change=restored). |
+| `set_playbook_copies_read_only` | **destructive** | `playbook_uuid` | On a PARENT: set whether its copies are read-only. |
+| `update_playbook` | **destructive** | `playbook_uuid` | Update a playbook definition. |
+
+## port-bindings
+
+| Tool | Effect | Required args | Purpose |
+|---|---|---|---|
+| `create_project_port_binding` | write | `project_uuid` | Workspace admin only (403 otherwise; a missing or foreign object is 404). |
+| `delete_project_port_binding` | **destructive** | `binding_uuid`, `project_uuid` | Workspace admin only (403 otherwise; a missing or foreign object is 404). |
+| `update_project_port_binding` | **destructive** | `binding_uuid`, `project_uuid` | Workspace admin only (403 otherwise; a missing or foreign object is 404). |
 
 ## pr-url
 
 | Tool | Effect | Required args | Purpose |
 |---|---|---|---|
-| `set_platformsmith_attempt_pr_url` | write | `attempt_uuid`, `project_uuid` | Record the PR URL an attempt produced. |
+| `set_platformsmith_attempt_pr_url` | **destructive** | `attempt_uuid`, `project_uuid` | Record the PR URL an attempt produced. |
 
 ## preflight
 
@@ -637,9 +692,11 @@
 
 | Tool | Effect | Required args | Purpose |
 |---|---|---|---|
+| `create_project` | write | `workspace_uuid` | Workspace admin only (403 otherwise; a missing or foreign object is 404). |
 | `get_project` | read | `project_uuid` | Get a single project by UUID. |
 | `list_projects` | read | `workspace_uuid` | List projects in a workspace. |
-| `restore_project` | write | `project_uuid` | Restore an archived project, making it and its environments reachable again. |
+| `restore_project` | **destructive** | `project_uuid` | Restore an archived project, making it and its environments reachable again. |
+| `update_project` | **destructive** | `project_uuid` | Workspace admin only (403 otherwise; a missing or foreign object is 404). |
 
 ## readiness
 
@@ -651,7 +708,7 @@
 
 | Tool | Effect | Required args | Purpose |
 |---|---|---|---|
-| `recreate_environment` | **destructive** | `environment_uuid`, `workspace_uuid` | ADMIN ACTION (workspace admin), DESTRUCTIVE: rebuild a standing or build environment that is lost (its cluster was deleted outside the platform) or failed, keeping the same environment_uuid; what was last deployed there is deployed again. |
+| `recreate_environment` | **destructive** | `environment_uuid`, `workspace_uuid` | ADMIN ACTION (workspace admin), DESTRUCTIVE: rebuild a standing or build environment that is lost (its cluster was deleted outside the platform) or failed, keeping the same environment_uuid. |
 
 ## redeliver
 
@@ -683,25 +740,19 @@
 
 | Tool | Effect | Required args | Purpose |
 |---|---|---|---|
-| `reinstall_controller` | **destructive** | `environment_uuid`, `workspace_uuid` | ADMIN ACTION (workspace admin), DESTRUCTIVE: reinstall the environment's controller with a NEW registration token; the old token is refused from then on, so a controller still running with it stops working. |
+| `reinstall_controller` | **destructive** | `environment_uuid`, `workspace_uuid` | ADMIN ACTION (workspace admin), DESTRUCTIVE: reinstall the environment's controller with a NEW controller token; the old one is refused from then on, so a controller still running with it stops working. |
 
 ## release
 
 | Tool | Effect | Required args | Purpose |
 |---|---|---|---|
-| `release_environment` | write | `reservation_uuid`, `workspace_uuid` | Release an environment you reserved with reserve_environment (reservation_uuid is its reservation_id), so it can be reused. |
-
-## render
-
-| Tool | Effect | Required args | Purpose |
-|---|---|---|---|
-| `render_ops_repo` | write | `workspace_uuid` | ADMIN ACTION (workspace admin): generate the deployment files in the ops repo (profile.yaml, chart/, deploy.sh, smoke.sh, each marked GENERATED by PlatformSmith) from this workspace's own services and builds, and open or update the one r… |
+| `release_environment` | **destructive** | `reservation_uuid`, `workspace_uuid` | Release an environment you reserved with reserve_environment (reservation_uuid is its reservation_id), so someone else can use it. |
 
 ## repair
 
 | Tool | Effect | Required args | Purpose |
 |---|---|---|---|
-| `repair_environment` | write | `environment_uuid`, `workspace_uuid` | ADMIN ACTION (workspace admin or the person holding the environment): retry a degraded environment's setup from the step that failed. |
+| `repair_environment` | **destructive** | `environment_uuid`, `workspace_uuid` | ADMIN ACTION (any Workspace Member): retry a degraded environment's setup from the step that failed. |
 
 ## rerun-failed
 
@@ -713,19 +764,20 @@
 
 | Tool | Effect | Required args | Purpose |
 |---|---|---|---|
-| `set_environment_reservable` | write | `environment_uuid`, `workspace_uuid` | ADMIN ACTION (workspace admin): set whether an environment may be reserved by name. |
+| `set_environment_reservable` | **destructive** | `environment_uuid`, `workspace_uuid` | ADMIN ACTION (workspace admin): set whether an environment may be reserved by name. |
 
 ## reset
 
 | Tool | Effect | Required args | Purpose |
 |---|---|---|---|
-| `reset_environment` | **destructive** | `environment_uuid`, `workspace_uuid` | ADMIN ACTION (workspace admin), DESTRUCTIVE: reset the environment's namespaces for the same holder — everything deployed in it is removed and the reservation is kept; clears "not reset since". |
+| `reset_environment` | **destructive** | `environment_uuid`, `workspace_uuid` | ADMIN ACTION (workspace admin), DESTRUCTIVE: send your team's environment.reset webhook for a free environment, which may remove its data. |
+| `reset_project_port_binding` | **destructive** | `binding_uuid`, `project_uuid` | Workspace admin only (403 otherwise; a missing or foreign object is 404). |
 
 ## revoke
 
 | Tool | Effect | Required args | Purpose |
 |---|---|---|---|
-| `revoke_environment_registration_token` | **destructive** | `environment_uuid`, `workspace_uuid` | ADMIN ACTION (workspace admin), DESTRUCTIVE: revoke the environment's registration token; its services can no longer register until a new one is issued. |
+| `revoke_environment_registration_token` | **destructive** | `environment_uuid`, `workspace_uuid` | ADMIN ACTION (workspace admin), DESTRUCTIVE: revoke the environment's registration token; its services can no longer register until a new one is issued (or reinstall_controller, which issues one). |
 | `revoke_registry_pull_credential` | **destructive** | `credential_uuid`, `workspace_uuid` | ADMIN ACTION (workspace admin), DESTRUCTIVE: revoke a pull credential; pulls with it fail from now on. |
 | `revoke_runner` | **destructive** | `runner_uuid` | ADMIN ACTION (company admin), DESTRUCTIVE: revoke a runner. |
 | `revoke_runner_grant` | **destructive** | `grant_uuid`, `runner_uuid` | ADMIN ACTION (company admin), DESTRUCTIVE: revoke a workspace's grant on a runner; the workspace can no longer create environments there, and its environments on that runner are removed (held ones are released); a grant that covers all w… |
@@ -754,7 +806,7 @@
 |---|---|---|---|
 | `create_runner_environment` | write | `workspace_uuid` | ADMIN ACTION (workspace admin): create a standing runner environment of any role on a runner granted to the workspace. |
 | `remove_environment` | **destructive** | `environment_uuid`, `workspace_uuid` | ADMIN ACTION (workspace admin), DESTRUCTIVE: destroy the environment; it no longer counts toward its runner's environment limit. |
-| `update_runner_environment` | write | `environment_uuid`, `workspace_uuid` | ADMIN ACTION (workspace admin): edit a runner environment's name, sandbox limits, idle policy and who deploys into it. |
+| `update_runner_environment` | **destructive** | `environment_uuid`, `workspace_uuid` | ADMIN ACTION (workspace admin): edit a runner environment's name, sandbox limits and idle policy. |
 
 ## runners
 
@@ -781,7 +833,7 @@
 | Tool | Effect | Required args | Purpose |
 |---|---|---|---|
 | `apply_sandbox_profile_to_copies` | **destructive** | `sandbox_profile_uuid` | On a PARENT: apply its newest PUBLISHED version to every direct copy that is behind and UNEDITED. |
-| `apply_sandbox_profile_update` | write | `sandbox_profile_uuid` | Apply the parent's update to this COPY. |
+| `apply_sandbox_profile_update` | **destructive** | `sandbox_profile_uuid` | Apply the parent's update to this COPY. |
 | `archive_sandbox_profile` | **destructive** | `sandbox_profile_uuid` | Archive a sandbox profile (nothing is deleted; restore_sandbox_profile brings it back). |
 | `clone_sandbox_profile` | write | `sandbox_profile_uuid` | Copy a sandbox profile, with its secret refs, into the same scope or a narrower one. |
 | `compare_sandbox_profile_versions` | read | `base`, `head`, `sandbox_profile_uuid` | Compare two versions of one sandbox profile, item by item. |
@@ -794,9 +846,9 @@
 | `list_sandbox_profiles` | read | `scope` | List the sandbox profiles OWNED by one scope (scope=project\|workspace\|company; omit scope_id for company). |
 | `publish_sandbox_profile` | write | `sandbox_profile_uuid` | Publish a sandbox profile's CURRENT version: mark it as released to its copies. |
 | `restore_sandbox_profile` | **destructive** | `sandbox_profile_uuid` | Restore an archived sandbox profile. |
-| `restore_sandbox_profile_version` | write | `sandbox_profile_uuid`, `version` | Restore an earlier version of a sandbox profile: its content becomes the current content as a NEW version (change=restored). |
-| `set_sandbox_profile_copies_read_only` | write | `sandbox_profile_uuid` | On a PARENT: set whether its copies are read-only. |
-| `update_sandbox_profile` | write | `sandbox_profile_uuid` | Update a sandbox profile. |
+| `restore_sandbox_profile_version` | **destructive** | `sandbox_profile_uuid`, `version` | Restore an earlier version of a sandbox profile: its content becomes the current content as a NEW version (change=restored). |
+| `set_sandbox_profile_copies_read_only` | **destructive** | `sandbox_profile_uuid` | On a PARENT: set whether its copies are read-only. |
+| `update_sandbox_profile` | **destructive** | `sandbox_profile_uuid` | Update a sandbox profile. |
 
 ## secret-refs
 
@@ -827,26 +879,28 @@
 | Tool | Effect | Required args | Purpose |
 |---|---|---|---|
 | `create_secret` | write | `scope` | Create a secret at the given scope (scope=project\|workspace\|company, scope_id=that container's UUID; omit scope_id for scope=company — the company is taken from your identity). |
-| `get_secret_descendants` | read | `secret_store_uuid` | List the secrets that INHERIT from this one down the scope chain (company → workspace → project). |
+| `get_secret_descendants` | read | `secret_store_uuid` | List the secrets that INHERIT from this one down the scope chain (company → workspace → project); for a company secret this is org Owner or Admin only. |
 | `get_secret_metadata` | read | `secret_store_uuid` | Get a secret's metadata (name/ref/status/schema). |
-| `get_secret_usage` | read | `secret_store_uuid` | Show where a secret is used. |
+| `get_secret_usage` | read | `secret_store_uuid` | Show where a secret is used; for a company secret this is org Owner or Admin only (everyone active sees its name and type). |
 | `list_project_secrets` | read | `project_uuid` | List a project's secrets (metadata only — no decrypted values). |
-| `update_secret` | write | `secret_store_uuid` | Update a secret — ROTATION. |
+| `request_secret_value` | read | `secret_store_uuid` | Get the link where a person types the value of an EXISTING secret, to fill a placeholder or to rotate a stored value. |
+| `update_secret` | **destructive** | `secret_store_uuid` | Change a secret's settings: name, description, placeholder_hint, fulfillment_scope, secret_policy or visibility, or revoke it with provision_status="revoked", which deletes the stored value for good (ask the person first). |
 
 ## sessions
 
 | Tool | Effect | Required args | Purpose |
 |---|---|---|---|
 | `compare_session_snapshots` | read | `other_session_uuid`, `other_snapshot_uuid`, `session_uuid`, `snapshot_uuid` | Compare two session snapshots: base = (session_uuid, snapshot_uuid), head = (other_session_uuid, other_snapshot_uuid). |
-| `create_session` | **destructive** | — | Create a runtime session directly (the non-workflow path to a working session). |
-| `get_session` | read | `name` | Get a session by name. |
+| `create_session` | write | — | Create a runtime session directly (the non-workflow path to a working session). |
+| `get_session` | read | `session_uuid` | Get a session by session_uuid (on list_sessions, list_workspace_sessions, launch and create_session). |
 | `get_session_events` | read | `name` | Cursor-poll a session's events. |
 | `get_session_snapshot` | read | `session_uuid` | Read what a session's agent ACTUALLY received when it was spawned — the evidence for "what was it running?", rather than what its definition says today. |
 | `get_session_snapshot_file` | read | `path`, `session_uuid` | Read one file from a session's snapshot: {path, content, sha256, source}. |
 | `list_conversation_sessions` | read | `conversation_uuid`, `workspace_uuid` | List the runtime sessions backing an A2A conversation's participants — the bridge from 'what was said' to 'which session said it', then on to that session's events and artifacts. |
+| `list_secret_sessions` | read | `secret_store_uuid` | Which sessions recorded this secret, for example before the person changes it. |
 | `list_sessions` | read | — | List runtime sessions the caller can access. |
 | `list_workspace_sessions` | read | `workspace_uuid` | List sessions scoped to one workspace. |
-| `send_session_input` | write | `name` | Send input to a running session (e.g. |
+| `send_session_input` | write | `session_uuid` | Send input to a running session, addressed by session_uuid: text in body.content, files in body.attachment_uuids, at least one of them. |
 | `stop_session` | **destructive** | `name` | Stop a session's coding agent. |
 
 ## settings
@@ -861,19 +915,18 @@
 |---|---|---|---|
 | `answer_notification` | **destructive** | `notification_uuid` | Answer, dismiss or decline a notification AS THE CALLER. |
 
-## setup
-
-| Tool | Effect | Required args | Purpose |
-|---|---|---|---|
-| `get_ops_repo_setup` | read | `workspace_uuid` | Where the workspace's ops repo setup stands: the last result, read-only (it never creates, writes or queues anything; any workspace member may read it). |
-| `recheck_ops_repo_setup` | write | `workspace_uuid` | ADMIN ACTION (workspace admin): check again: the platform looks at the ops repo again now, after a person created it, added it to the GitHub App, made it private or fixed access, or to retry a failed setup. |
-| `start_ops_repo_setup` | write | `workspace_uuid` | ADMIN ACTION (workspace admin): set up the workspace's ops repo, where PlatformSmith puts the deployment files it generates for your services. |
-
 ## signal-decisions
 
 | Tool | Effect | Required args | Purpose |
 |---|---|---|---|
-| `create_workflow_approval` | **destructive** | — | DECIDE a human approval gate — an await-signal(shape=approval) node that has parked and surfaced in the workflow inbox. |
+| `create_workflow_approval` | **destructive** | — | DECIDE a human approval gate — an await-signal(shape=approval) node that has parked and surfaced in list_notifications. |
+
+## skip
+
+| Tool | Effect | Required args | Purpose |
+|---|---|---|---|
+| `skip_factory_setup_step` | **destructive** | `step`, `workspace_uuid` | Workspace admin only (403 otherwise; a missing or foreign object is 404). |
+| `unskip_factory_setup_step` | **destructive** | `step`, `workspace_uuid` | Workspace admin only (403 otherwise; a missing or foreign object is 404). |
 
 ## task-completions
 
@@ -885,10 +938,9 @@
 
 | Tool | Effect | Required args | Purpose |
 |---|---|---|---|
-| `get_task` | read | `task_uuid` | Get one task by UUID — this is how you follow up the task_uuid returned by launch or spawn_runtime. |
-| `get_task_responses` | read | `task_uuid` | Get the response payload of a completed task. |
-| `list_tasks` | read | — | List the caller company's tasks (the async job records behind launch/spawn_runtime). |
-| `spawn_runtime` | **destructive** | — | Low-level spawn via the unified tasks endpoint. |
+| `get_task` | read | `task_uuid` | Get one task by UUID, Org Owner or Admin only (the task_uuid returned by launch; anyone else follows a launch with get_launch or get_session). |
+| `get_task_responses` | read | `task_uuid` | Get the response payload of a completed task, Org Owner or Admin only. |
+| `list_tasks` | read | — | List the caller company's tasks, Org Owner or Admin only (the async job records behind launch). |
 
 ## terminate
 
@@ -919,7 +971,7 @@
 
 | Tool | Effect | Required args | Purpose |
 |---|---|---|---|
-| `undrain_runner` | write | `runner_uuid` | ADMIN ACTION (company admin): stop draining a runner so it takes new holds again. |
+| `undrain_runner` | **destructive** | `runner_uuid` | ADMIN ACTION (company admin): stop draining a runner so it takes new holds again. |
 
 ## unpublish
 
@@ -927,11 +979,17 @@
 |---|---|---|---|
 | `unpublish_org_component` | **destructive** | `org_component_uuid` | Unpublish one of your organization's components. |
 
-## work-item
+## work-branch-prefix
 
 | Tool | Effect | Required args | Purpose |
 |---|---|---|---|
-| `attribute_session_to_work_item` | write | `name` | Record this session as an attempt on a work item — the link that makes the session show up in the item's history and lets the item's rollup count it. |
+| `set_workspace_work_branch_prefix` | **destructive** | `workspace_uuid` | Workspace admin only (403 otherwise; a missing or foreign object is 404). |
+
+## work-item-links
+
+| Tool | Effect | Required args | Purpose |
+|---|---|---|---|
+| `attribute_session_to_work_item` | **destructive** | `session_uuid`, `workspace_uuid` | Link a session to an existing work item of the same workspace, so the session shows up in the item's history and counts in the item's usage. |
 
 ## work-items
 
@@ -946,7 +1004,7 @@
 | Tool | Effect | Required args | Purpose |
 |---|---|---|---|
 | `apply_workflow_definition_to_copies` | **destructive** | `workflow_definition_uuid` | On a PARENT: apply its newest PUBLISHED version to every direct copy that is behind and UNEDITED. |
-| `apply_workflow_definition_update` | write | `workflow_definition_uuid` | Apply the parent's update to this workflow COPY. |
+| `apply_workflow_definition_update` | **destructive** | `workflow_definition_uuid` | Apply the parent's update to this workflow COPY. |
 | `clone_workflow_definition` | write | `workflow_definition_uuid` | Copy a workflow definition into a workspace or project — the copy step for your organization's workflows (list_org_library_items kind=workflow) and for clone-to-override. |
 | `compare_workflow_definition_versions` | read | `base`, `head`, `workflow_definition_uuid` | Compare two versions of one workflow definition, item by item. |
 | `create_scoped_workflow_definition` | write | `scope` | Create a workflow definition at the given scope (scope=project\|workspace\|company, scope_id=that container's UUID; omit scope_id for scope=company — the company is taken from your identity). |
@@ -960,10 +1018,10 @@
 | `list_workflow_definition_versions` | read | `workflow_definition_uuid` | List a workflow definition's saved versions, newest first: [{version, change (created \| saved \| restored \| applied \| copied \| forked \| migrated), content_hash, created_at, created_by_user_uuid, published_at, published_by_user_uuid}]. |
 | `list_workflow_definitions` | read | `project_uuid` | List workflow definitions in a project. |
 | `publish_workflow_definition` | write | `workflow_definition_uuid` | Publish a workflow definition (draft → live). |
-| `restore_workflow_definition_version` | write | `version`, `workflow_definition_uuid` | Restore an earlier version of a workflow definition: its content becomes the current content as a NEW version (change=restored). |
-| `set_workflow_definition_copies_read_only` | write | `workflow_definition_uuid` | On a PARENT: set whether its copies are read-only. |
-| `update_workflow_definition` | write | `workflow_definition_uuid` | Replace a workflow definition (full PUT update). |
-| `validate_workflow_definition` | write | — | Validate a DRAFT conductor_json BEFORE create/publish (no persistence). |
+| `restore_workflow_definition_version` | **destructive** | `version`, `workflow_definition_uuid` | Restore an earlier version of a workflow definition: its content becomes the current content as a NEW version (change=restored). |
+| `set_workflow_definition_copies_read_only` | **destructive** | `workflow_definition_uuid` | On a PARENT: set whether its copies are read-only. |
+| `update_workflow_definition` | **destructive** | `workflow_definition_uuid` | Replace a workflow definition (full PUT update). |
+| `validate_workflow_definition` | write | — | Validate a DRAFT conductor_json BEFORE create/publish (no persistence); open to any active user. |
 
 ## workflow-executions
 
@@ -971,8 +1029,8 @@
 |---|---|---|---|
 | `get_workflow_execution` | read | `execution_id` | Get a workflow execution (run) by id. |
 | `list_workflow_executions` | read | — | List workflow executions (runs). |
-| `run_workflow` | **destructive** | — | Start a workflow run (create a workflow execution). |
-| `run_workflow_in_workspace` | **destructive** | `workspace_uuid` | Start a workflow run attributed to a specific workspace. |
+| `run_workflow` | write | — | Start a workflow run (create a workflow execution). |
+| `run_workflow_in_workspace` | write | `workspace_uuid` | Start a workflow run attributed to a specific workspace. |
 
 ## workflow-task-catalog
 
@@ -987,3 +1045,4 @@
 | `get_workspace` | read | `workspace_uuid` | Get a single workspace by UUID. |
 | `get_workspace_agents_summary` | read | `workspace_uuid` | Summary of agent activity across a workspace — the fastest orientation on what is running before you drill into individual sessions. |
 | `list_workspaces` | read | — | List the workspaces the caller's company can access. |
+| `update_workspace` | **destructive** | `workspace_uuid` | Workspace admin only (403 otherwise; a missing or foreign object is 404). |

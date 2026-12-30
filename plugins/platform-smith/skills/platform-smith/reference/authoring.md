@@ -135,7 +135,7 @@ undone. Deleting a file is a version too.
 **One level at a time.** A project copy's parent is the workspace copy, so an organization change reaches
 the project only after the workspace copy has applied it and published that version.
 
-**On a parent** (ask the person first): `apply_agent_definition_to_copies` updates every unedited copy
+**On a parent** (ask the person first): `apply_agent_definition_to_copies` (org Owner or Admin only) updates every unedited copy
 that is behind and lists the edited ones it skipped — those need step 3–4 on their own.
 `set_agent_definition_copies_read_only` makes copies update-only: applying still works, but editing,
 restoring or detaching one is refused (409 naming the parent). **Detach**
@@ -175,8 +175,7 @@ Connectors are not Library items; they are connected under Integrations.
    installs an agent into a project (playbooks have no project scope). It writes nothing and returns what
    would be created or reused (a playbook brings its agent), any `conflicts` (a name already used, the item
    already installed there), the resolved `harness`, the **readiness**, and a `plan_hash`. Installing needs the
-   right to add agent definitions — and, for a playbook, playbooks — at the target; a custom role missing one
-   gets a 403.
+   right to add agent definitions — and, for a playbook, playbooks — at the target (else 403).
    An item whose `action` is `blocked` is named by a conflict (its `uuid` is the existing row) and
    `can_install` is false: tell the person why and do not install.
 4. **Show the person** the plan and the readiness before anything is created: what will be created or
@@ -255,9 +254,10 @@ workspaces and projects by **copy**. The order matters:
    editable again.
 6. **See where an item went.** `list_agent_definition_copies`, `list_playbook_copies` and
    `list_sandbox_profile_copies` answer "who has copied this?". They show **linked** copies only —
-   detached copies are excluded, as are archived ones. They are for organization admins (the same right
-   that applies updates to copies): a caller without it is **refused**, and a uuid that is not yours reads
-   as not found.
+   detached copies are excluded, as are archived ones. They need the right to edit the original: a caller
+   without it is **refused**, and a uuid that is not yours reads as not found. They list only the copies
+   in your workspaces. Applying an update to all copies (`apply_*_to_copies`) is for org Owners and
+   Admins only.
 
 Refusals carry a machine reason in `detail` and structured context in `details` (for example the
 blocking playbooks or runs). Branch on `detail` and show `details` to the person.
@@ -382,7 +382,8 @@ publish, run" below; this recipe only fixes the order.
    it — rather than discovering it's required only when publish 422s after the graph is already
    persisted. A run always needs a workspace: use **`run_workflow_in_workspace`**, which always
    carries one (`run_workflow` is refused with 422 when none resolves).
-5. Human gates: an `await-signal` node with `_ps.shape:"approval"` parks and surfaces in
+5. Human gates (do not list who may approve on the node: a definition that carries such a list is
+   refused with 422 naming the node; remove the key): an `await-signal` node with `_ps.shape:"approval"` parks and surfaces in
    `list_notifications` (as a row with `response_spec: "approval"`); decide it with
    `create_workflow_approval` using `approved` / `rejected` — **past tense, exactly those two
    values** — or answer that row with `answer_notification` (`choice: "approved"|"rejected"`);
@@ -454,10 +455,12 @@ the usual reason a graph that validated cleanly still dies:
 
 ## Workflow copies, history and updates
 
+Setting a workflow as mandatory (`is_mandatory`) needs an org role.
+
 A workflow joins the copy model with the same tools as an agent or playbook
 (`list_workflow_definition_versions`, `compare_workflow_definition_versions`,
 `restore_workflow_definition_version`, `get_workflow_definition_update`, `apply_workflow_definition_update`,
-`list_workflow_definition_copies`, `apply_workflow_definition_to_copies`,
+`list_workflow_definition_copies` (only the copies in your workspaces), `apply_workflow_definition_to_copies` (org Owner or Admin only),
 `set_workflow_definition_copies_read_only`, `detach_workflow_definition`) and two differences:
 
 - **No per-item merge.** Apply replaces the whole graph with the parent's version and keeps the copy's
@@ -511,7 +514,7 @@ So:
 ## Sandbox profiles — the setup a project's sandboxes need
 
 A sandbox profile is a bash setup script that runs in a new sandbox after the repository is cloned
-and before the coding agent starts (passwordless sudo). Use one when a project needs a toolchain,
+and before the coding agent starts, as the sandbox user and **without root**: `sudo` and `apt-get` fail. Use one when a project needs a toolchain,
 a service or a dependency install the base sandbox image lacks.
 
 1. **Read the project first** — its manifests, `Dockerfile`, CI config — so the script installs
@@ -623,14 +626,14 @@ the same way (plan, show, attach) but by `org_component_uuid` instead of `librar
   call `create_org_component` without `from_agent`.
 - **Where it is published**: neither `workspace_uuid` nor `project_uuid` is organization-wide; one of them
   is that workspace or project; both is a 400. Everyone in that scope can see it. Organization owners and
-  admins publish at organization level; workspace admins and editors publish in their workspace and its
+  admins publish at organization level; Workspace Admins publish in their workspace and its
   projects.
 - **New version**: `publish_org_component_version` with `base_version` = the component's latest version
   (from `get_org_component`), `dry_run` first. Versions never change; agents tracking it are offered the
   update through the usual `get_agent_definition_component_update` flow.
 - **Unpublish**: `unpublish_org_component` with `confirm: true`, only after the person agrees. Agents using
   it keep their files but stop getting updates (`detached_agents` lists them); it can no longer be added,
-  and there is no republish. Unpublishing needs the delete permission, so editors cannot do it.
+  and there is no republish. The same people who may publish there may unpublish.
 - **Rules**: the code is yours alone and reserved forever, even after unpublish (`code_exists` /
   `code_reserved` mean pick another). A component holds secret **names** only, never a value. Size limits:
   at most 100 files, 1 MiB per file, 2 MiB of content and 100 entries per version.
