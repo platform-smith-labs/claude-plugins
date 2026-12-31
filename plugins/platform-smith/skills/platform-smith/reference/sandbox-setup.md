@@ -97,16 +97,18 @@ One entry for each app, not one command that starts them all: an agent must be a
 path on that port. For an API, choose one that also uses the database. For a page, `/` is enough.
 A background worker has no `port` and no `check`: it counts as up while its process runs. A tool with a page of its own, such as a mailbox, is an app too.
 
-**Make each app reachable from outside the sandbox**, so that a person can open it where that is set up:
+**Make each app reachable from outside the sandbox.** The person then sees it live beside the chat, where previews are on for the environment:
 
 - It listens on all addresses (`0.0.0.0`), not only inside the sandbox. Many dev servers need an option for this, such as `--host 0.0.0.0` for Vite.
-- A page calls its API through its own address, for example with the dev server's proxy. A fixed `localhost` address in the page works for you
-  but not in a person's browser. If the app has one, tell the person and suggest the smallest change.
+- Several apps work together as they are. A page can call another app with a port in `apps.json` at its fixed address, such as `http://localhost:4000`,
+  and link to it: the preview leads both to that app. Leave these addresses alone.
+- Two things don't lead to another app: a script that sets `location.href` to its address, and a form that posts there. If the app does this, tell the
+  person and suggest the smallest change: a normal link, or a redirect from the server.
 - In a sandbox, public websites can resolve to a private address, because traffic goes through a gateway. An app that fetches
   pages, previews or webhooks may refuse private addresses, often without an error. If the app has a setting that allows
   them, set it in the sandbox's local settings only, never in the team's defaults. If it has none, tell the person.
-- Some dev servers refuse addresses they don't know. Vite accepts any address that ends in `.localhost`. If your workspace opens apps on its own domain, add that domain
-  to `server.allowedHosts`.
+- The app needs no setting for the preview's address: it sees each request as one to `localhost` on its own port. Leave its list of allowed hosts as it is.
+- Never give the person a `localhost` link to an app in a sandbox: they can't open it.
 
 **`setup.sh`** prepares everything and starts the apps. Start from this one. Change the four marked parts and leave the rest.
 
@@ -223,7 +225,7 @@ case "${1:-all}" in
     step "Prepare the database"; prepare-data
     step "Start the apps"
     for app in $(names); do start-app "$app"; done
-    # The "::app::" line tells PlatformSmith which app is up, and on which port.
+    # The "::app::" line tells PlatformSmith which app is up, and on which port, so that it can show the app beside the chat.
     for app in $(names); do wait-for "$app"; if has-port "$app"; then echo "::app::$app $(field apps "$app" port)"; fi; done
     step "Ready" ;;
   restart) start-app "${2:?name of the app}"; wait-for "$2"; echo "$2 is up" ;;
@@ -295,6 +297,7 @@ The apps, the database and test data are already running when you start. `.platf
 - State: `bash .platform-smith/sandbox/setup.sh status`. Logs: `~/.apps/<app>.log`.
 - Restart one app: `bash .platform-smith/sandbox/setup.sh restart <app>`. Run a job or the tests: the same with `job <name>` or `test <name>`.
 - Code changes show without a restart. After a new package, install it and restart the app. After a new migration, run it.
+- The person sees these apps beside the chat, not at a `localhost` link. If you start another web app, on `0.0.0.0`, show it with the PlatformSmith tool that adds a preview, if you have it.
 - When you add an app, a service or a setting, change these two files in the same pull request.
 ```
 
@@ -344,8 +347,8 @@ Your own sandbox proves nothing: things that you did by hand are still in it.
 3. If something is down, fix the script, push, and start **another new** sandbox.
 4. Stop the sandboxes that you started for this.
 
-**Done when** a new sandbox had everything running by itself, the tests passed, and the person has the pull request. If PlatformSmith can open the apps
-in a browser, the links are on the session's page. Tell them in a few lines: what runs, how long the setup takes, which keys are missing and what does not work because of that, and what you did not test.
+**Done when** a new sandbox had everything running by itself, the tests passed, and the person has the pull request. The person can
+open the apps with **Preview** on the session's page, if previews are on for the environment. Tell them in a few lines: what runs, how long the setup takes, which keys are missing and what does not work because of that, and what you did not test.
 
 ## When something goes wrong
 

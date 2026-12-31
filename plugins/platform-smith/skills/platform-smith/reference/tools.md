@@ -4,7 +4,7 @@
      Regenerate: go test ./internal/tools/ -run TestWriteSkillInventory -v (with PS_WRITE_SKILL=1)
      TestGeneratedSkillInventoryIsCurrent fails the build if this file drifts. -->
 
-394 tools. **Effect** mirrors the MCP annotation the server sends: a read, a write, or destructive, which means that it can change, overwrite, stop or remove something that exists. A write only adds or starts something, but it can still have large effects (it can start an agent), so ask the person first unless they already asked for it.
+397 tools. **Effect** mirrors the MCP annotation the server sends: a read, a write, or destructive, which means that it can change, overwrite, stop or remove something that exists. A write only adds or starts something, but it can still have large effects (it can start an agent), so ask the person first unless they already asked for it.
 
 ⚠️ This inventory is a SNAPSHOT of one build, and it lists every tool ps-mcp CAN serve — not necessarily what the server you are connected to DOES serve. A deployment can hide whole feature areas (work items, workflows, artifacts) behind its feature curtain, and those tools are then absent from `tools/list` and refused if called. That is configuration, not an outage, and not a version mismatch: do not retry and do not report it as a bug. The live `tools/list` always outranks this file, and `get_workflow_task_catalog` outranks any workflow node list written down anywhere. If they disagree, believe the server.
 
@@ -927,6 +927,14 @@
 |---|---|---|---|
 | `skip_factory_setup_step` | **destructive** | `step`, `workspace_uuid` | Workspace admin only (403 otherwise; a missing or foreign object is 404). |
 | `unskip_factory_setup_step` | **destructive** | `step`, `workspace_uuid` | Workspace admin only (403 otherwise; a missing or foreign object is 404). |
+
+## smith
+
+| Tool | Effect | Required args | Purpose |
+|---|---|---|---|
+| `get_lead_agent_settings` | read | — | Get your organisation's settings for Smith, the built-in agent of PlatformSmith. |
+| `list_lead_agent_activity` | read | — | List what Smith, the built-in agent of PlatformSmith, did across your organisation, newest first. |
+| `update_lead_agent_settings` | **destructive** | — | Turn Smith, the built-in agent of PlatformSmith, on or off for your whole organisation, or choose whether it may read transcripts. |
 
 ## task-completions
 
